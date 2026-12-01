@@ -6,6 +6,7 @@ defmodule Tama.Dex.ProfileTest do
   alias Tama.Dex.Operation
   alias Tama.Dex.Profile
   alias Tama.Dex.Profile.Issue
+  alias Tama.Dex.TestSupport.Documents
 
   @fixtures Path.expand("../../fixtures/profile", __DIR__)
   @op "/paths/~1operations~1thing_delete/post"
@@ -15,6 +16,85 @@ defmodule Tama.Dex.ProfileTest do
 
   defp fixture(kind, name) do
     @fixtures |> Path.join("#{kind}/#{name}.json") |> File.read!() |> Jason.decode!()
+  end
+
+  describe "version 2 operation IDs" do
+    test "accepts the new grammar and preserves distinct literal IDs" do
+      ids = Documents.valid_operation_ids()
+
+      document =
+        Documents.document("exos", ids,
+          profile: "tama-operations/2",
+          summary: fn _ -> "Observe" end
+        )
+
+      assert {:ok, %Document{profile: "tama-operations/2"} = validated} =
+               Profile.validate(document)
+
+      assert Enum.map(validated.operations, & &1.operation_id) == Enum.sort(ids)
+
+      v1 = Map.put(document, "x-tama-profile", "tama-operations/1")
+      assert has_issue?(issues(v1), :invalid_path, "/paths/~1operations~1process.observe")
+
+      for {size, expected} <- [{128, :ok}, {129, :error}] do
+        id = String.duplicate("a", size)
+        legacy = Documents.document("legacy", [id], summary: fn _ -> "Observe" end)
+        assert {^expected, _} = Profile.validate(legacy)
+      end
+    end
+
+    test "rejects malformed IDs in both the path key and the operationId field" do
+      document = Documents.document("exos", ["process.observe"], profile: "tama-operations/2")
+      path = "/operations/process.observe"
+      item = document["paths"][path]
+
+      for id <- Documents.invalid_operation_ids() do
+        invalid_path = "/operations/" <> id
+        with_invalid_path = %{document | "paths" => %{invalid_path => item}}
+        path_pointer = JSON.pointer(["paths", invalid_path])
+        assert has_issue?(issues(with_invalid_path), :invalid_path, path_pointer), inspect(id)
+
+        with_invalid_id = put_in(document, ["paths", path, "post", "operationId"], id)
+        id_pointer = "/paths/~1operations~1process.observe/post/operationId"
+        assert has_issue?(issues(with_invalid_id), :invalid_field, id_pointer), inspect(id)
+      end
+    end
+
+    test "retains exact path matching and duplicate detection" do
+      document =
+        Documents.document("exos", ["process.observe", "process_observe"],
+          profile: "tama-operations/2"
+        )
+
+      path = ["paths", "/operations/process_observe", "post", "operationId"]
+      issues = document |> put_in(path, "process.observe") |> issues()
+
+      assert has_issue?(issues, :operation_id_mismatch, JSON.pointer(path))
+      assert has_issue?(issues, :duplicate_operation_id, JSON.pointer(path))
+    end
+
+    test "uses the declared version in diagnostics" do
+      document = Documents.document("exos", ["process.observe"], profile: "tama-operations/2")
+
+      assert [%Issue{code: :unknown_extension, message: message}] =
+               issues(Map.put(document, "x-tama-unknown", true))
+
+      assert message == "x-tama-unknown is not defined by tama-operations/2"
+    end
+
+    test "the dotted ID example validates" do
+      [example] =
+        Regex.run(
+          ~r/## Dotted ID example\s+```json\n(.*?)```/s,
+          File.read!(Path.expand("../../../docs/tama-operations-profile.md", __DIR__)),
+          capture: :all_but_first
+        )
+
+      assert {:ok, %Document{profile: "tama-operations/2", operations: [operation]}} =
+               example |> Jason.decode!() |> Profile.validate()
+
+      assert operation.operation_id == "process.observe"
+    end
   end
 
   defp minimal, do: fixture("valid", "minimal")

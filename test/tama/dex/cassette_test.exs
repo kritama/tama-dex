@@ -89,6 +89,40 @@ defmodule Tama.Dex.CassetteTest do
       refute incus!(dir, "0.2.1").digest == first.digest
     end
 
+    test "version 2 builds are deterministic and retain dotted IDs", %{tmp_dir: dir} do
+      documents = [
+        document("process", ["process.observe"], profile: "tama-operations/2"),
+        document("system", ["system.observe"], profile: "tama-operations/2")
+      ]
+
+      opts = [name: "exos", version: "1.0.0"]
+      first = build!(dir, "first.tama-cassette", documents, opts)
+      second = build!(dir, "second.tama-cassette", Enum.reverse(documents), opts)
+
+      assert first.digest == second.digest
+      assert first.sha256 == second.sha256
+
+      assert {:ok, %{format: "tama-cassette/1", profile: "tama-operations/2"}} =
+               Cassette.verify(first.path, sha256: first.sha256)
+
+      assert rows(first.path, "SELECT operation_id FROM operations ORDER BY operation_id") ==
+               [["process.observe"], ["system.observe"]]
+    end
+
+    test "rejects a mixed-profile build without replacing the destination", %{tmp_dir: dir} do
+      original = incus!(dir, "0.2.0")
+      legacy = document("legacy", ["legacy_observe"])
+      dotted = document("exos", ["process.observe"], profile: "tama-operations/2")
+
+      assert Cassette.build([legacy, dotted], original.path,
+               name: original.cassette,
+               version: "0.2.1"
+             ) == {:error, :profile_mismatch}
+
+      assert sha256!(original.path) == original.sha256
+      assert File.ls!(dir) == [Path.basename(original.path)]
+    end
+
     test "leaves no temporary file, and replaces an existing file", %{tmp_dir: dir} do
       incus!(dir, "0.2.0")
       incus!(dir, "0.2.0")
@@ -323,6 +357,42 @@ defmodule Tama.Dex.CassetteTest do
       none = tamper!(incus!(dir, "5").path, "DELETE FROM cassette_documents")
       assert Cassette.verify(none) == {:error, :invalid_manifest}
     end
+
+    test "rejects a supported manifest profile that disagrees with the documents", %{tmp_dir: dir} do
+      built = incus!(dir, "0.2.0")
+      tamper!(built.path, "UPDATE cassette_manifest SET profile = 'tama-operations/2'")
+
+      assert Cassette.verify(built.path, sha256: sha256!(built.path)) ==
+               {:error, {:profile_mismatch, "opsmaru_incus"}}
+
+      tamper!(built.path, "UPDATE cassette_manifest SET profile = 'tama-operations/3'")
+      assert Cassette.verify(built.path) == {:error, :invalid_manifest}
+    end
+
+    test "checks the profile of every embedded document", %{tmp_dir: dir} do
+      plain = document("system", ["system_observe"])
+
+      built =
+        build!(
+          dir,
+          "exos.tama-cassette",
+          [
+            document("process", ["process.observe"], profile: "tama-operations/2"),
+            Map.put(plain, "x-tama-profile", "tama-operations/2")
+          ],
+          name: "exos",
+          version: "1.0.0"
+        )
+
+      text = JSON.encode!(plain)
+
+      tamper!(built.path, [
+        {"UPDATE cassette_documents SET document = ?, digest = ? WHERE source = 'system'",
+         [text, JSON.sha256(text)]}
+      ])
+
+      assert Cassette.verify(built.path) == {:error, {:profile_mismatch, "system"}}
+    end
   end
 
   describe "mix tama.dex.cassette" do
@@ -378,6 +448,22 @@ defmodule Tama.Dex.CassetteTest do
       assert_raise Mix.Error, ~r/invalid.json is not a valid profile document/, fn ->
         Mix.Tasks.Tama.Dex.Cassette.run(base ++ ["--file", invalid])
       end
+
+      dotted = Path.join(dir, "dotted.json")
+
+      File.write!(
+        dotted,
+        Jason.encode!(document("exos", ["process.observe"], profile: "tama-operations/2"))
+      )
+
+      assert_raise Mix.Error,
+                   ~r/all documents in a cassette must declare the same operation profile/,
+                   fn ->
+                     Mix.Tasks.Tama.Dex.Cassette.run(
+                       base ++
+                         ["--document", "#{inspect(FakeProducer)}.document", "--file", dotted]
+                     )
+                   end
 
       refute File.exists?(output)
     end

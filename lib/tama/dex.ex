@@ -1,7 +1,7 @@
 defmodule Tama.Dex do
   @moduledoc """
   Index, search and validated execute for operation documents in the Tama
-  operations profile of OpenAPI 3.1 (`tama-operations/1`).
+  operations profile of OpenAPI 3.1 (`tama-operations/1` and `tama-operations/2`).
 
   tama-dex is a library. Loading or starting the `:tama_dex` application
   starts no process, opens no database, creates no file and fetches nothing.

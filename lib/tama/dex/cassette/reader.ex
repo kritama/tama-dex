@@ -38,6 +38,7 @@ defmodule Tama.Dex.Cassette.Reader do
           | :invalid_manifest
           | {:document_digest_mismatch, String.t()}
           | {:invalid_document, String.t(), [Profile.Issue.t()]}
+          | {:profile_mismatch, String.t()}
           | {:duplicate_operation, [map()]}
           | :content_digest_mismatch
 
@@ -300,7 +301,7 @@ defmodule Tama.Dex.Cassette.Reader do
     texts = [format, name, version, tama_dex, sqlite, profile, digest]
 
     if Enum.all?(texts, &text?/1) and format == Format.format() and
-         profile == Profile.profile() and is_integer(schema) and
+         Profile.supported?(profile) and is_integer(schema) and
          Regex.match?(@cassette_name, name) and Regex.match?(@digest, digest) and
          version != "" and byte_size(version) <= @max_version_bytes do
       {:ok,
@@ -363,10 +364,10 @@ defmodule Tama.Dex.Cassette.Reader do
          ^digest <- JSON.sha256(text),
          {:ok, decoded} <- Jason.decode(text),
          {:ok, document} <- validate(source, decoded, limits),
-         true <-
-           document.source == source and document.digest == digest and
-             document.profile == manifest.profile do
-      {:ok, document}
+         true <- document.source == source and document.digest == digest do
+      if document.profile == manifest.profile,
+        do: {:ok, document},
+        else: {:error, {:profile_mismatch, name(source)}}
     else
       {:error, {:invalid_document, _source, _issues}} = error -> error
       _mismatch -> {:error, {:document_digest_mismatch, name(source)}}

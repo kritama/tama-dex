@@ -68,6 +68,8 @@ defmodule Tama.Dex.Cassette do
     match its digest.
   - `{:invalid_document, source, issues}`: an embedded document isn't a
     valid profile document.
+  - `{:profile_mismatch, source}`: an embedded document's profile differs
+    from the manifest.
   - `{:duplicate_operation, conflicts}`: sources sharing operation IDs.
   - `:content_digest_mismatch`: the manifest's content digest is wrong.
   """
@@ -80,12 +82,14 @@ defmodule Tama.Dex.Cassette do
           | :invalid_manifest
           | {:document_digest_mismatch, String.t()}
           | {:invalid_document, String.t(), [Profile.Issue.t()]}
+          | {:profile_mismatch, String.t()}
           | {:duplicate_operation, [map()]}
           | :content_digest_mismatch
 
   @type build_error ::
           :no_documents
           | :too_large
+          | :profile_mismatch
           | {:invalid_document, non_neg_integer(), [Profile.Issue.t()]}
           | {:duplicate_source, String.t()}
           | {:duplicate_operation, [%{source: String.t(), operation_ids: [String.t()]}]}
@@ -93,12 +97,11 @@ defmodule Tama.Dex.Cassette do
   @doc """
   Builds a cassette file at `path` from profile documents.
 
-  Every document is validated first, and sources or operation IDs repeated
-  within the cassette are rejected, before anything is written. The file is
-  written to a temporary file in the same directory, compacted with
-  `VACUUM` and renamed into place, replacing any file at `path`. A file
-  larger than `verify/2` accepts is discarded instead, leaving `path`
-  untouched.
+  Every document is validated before anything is written. All documents must
+  declare the same profile and have distinct sources and operation IDs.
+  The file is written to a temporary file in the same directory, compacted
+  with `VACUUM` and renamed into place, replacing any file at `path`. A file
+  larger than `verify/2` accepts is discarded, leaving `path` untouched.
 
   ## Options
 
@@ -112,10 +115,10 @@ defmodule Tama.Dex.Cassette do
   each source has `source` and `operations` (a count). Fails with
   `{:error, :no_documents}` for an empty list,
   `{:error, {:invalid_document, position, issues}}` (position counts from
-  0), `{:error, {:duplicate_source, source}}`,
-  `{:error, {:duplicate_operation, conflicts}}`, or `{:error, :too_large}`
-  when the file would be over the size limit. Raises `ArgumentError` for
-  a missing or invalid name, version or path.
+  0), `{:error, :profile_mismatch}` for mixed profiles,
+  `{:error, {:duplicate_source, source}}`, `{:error, {:duplicate_operation, conflicts}}`,
+  or `{:error, :too_large}` when the file would be over the size limit.
+  Raises `ArgumentError` for a missing or invalid name, version or path.
   """
   @spec build([term()], Path.t(), keyword()) :: {:ok, map()} | {:error, build_error()}
   def build(documents, path, opts) when is_list(documents) do
@@ -126,6 +129,7 @@ defmodule Tama.Dex.Cassette do
 
     with :ok <- non_empty(documents),
          {:ok, validated} <- validate(documents),
+         :ok <- same_profile(validated),
          :ok <- unique_sources(validated),
          :ok <- unique_operations(validated) do
       write(validated, path, name, version, max)
@@ -139,11 +143,11 @@ defmodule Tama.Dex.Cassette do
   SHA-256 against `:sha256` when given, the SQLite header, the schema
   objects (no triggers or views, and exactly the expected tables and
   indexes), the database's integrity, the manifest, every embedded
-  document's digest and profile validity, and the content digest. The file
-  is read once, into memory, and every check reads that copy, so a file
-  replaced during verification can't pass with other contents. SQLite opens
-  the copy as a private in-memory database, with extension loading off and
-  queries only.
+  document's digest, validity and agreement with the manifest's profile, and
+  the content digest. The file is read once, into memory, and every check
+  reads that copy, so a file replaced during verification can't pass with
+  other contents. SQLite opens the copy as a private in-memory database,
+  with extension loading off and queries only.
 
   ## Options
 
@@ -238,6 +242,12 @@ defmodule Tama.Dex.Cassette do
     end
   end
 
+  defp same_profile([first | _rest] = documents) do
+    if Enum.all?(documents, &(&1.profile == first.profile)),
+      do: :ok,
+      else: {:error, :profile_mismatch}
+  end
+
   defp unique_sources(documents) do
     case documents |> Enum.map(& &1.source) |> duplicates() do
       [] -> :ok
@@ -315,7 +325,7 @@ defmodule Tama.Dex.Cassette do
     end
   end
 
-  defp write_rows(conn, documents, name, version, digest) do
+  defp write_rows(conn, [first | _rest] = documents, name, version, digest) do
     SQL.run!(
       conn,
       """
@@ -352,7 +362,7 @@ defmodule Tama.Dex.Cassette do
         tama_dex_version(),
         Connection.schema_version(),
         sqlite_version,
-        Profile.profile(),
+        first.profile,
         digest
       ]
     )
