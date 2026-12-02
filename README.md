@@ -59,7 +59,7 @@ for the host's MCP server.
 ```elixir
 def deps do
   [
-    {:tama_dex, "~> 0.1"}
+    {:tama_dex, "~> 0.2"}
   ]
 end
 ```
