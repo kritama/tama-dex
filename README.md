@@ -13,7 +13,7 @@ replaces that with:
 
 1. **One ingestion standard.** Every source publishes an OpenAPI 3.1 document
    in the [Tama operations profile](docs/tama-operations-profile.md)
-   (`tama-operations/1`). It uses ordinary OpenAPI plus a few `x-tama-*`
+   (`tama-operations/1` or `tama-operations/2`). It uses ordinary OpenAPI plus a few `x-tama-*`
    extensions for scopes, destructive operations and confirmation rules.
 2. **A SQLite index.** The host installs cassettes and profile documents into
    one index it owns. Each cassette is a namespace, such as `opsmaru_incus` or
@@ -39,7 +39,7 @@ replaces that with:
 ## Boundary
 
 ```text
- opsmaru_incus ──┐  tama-operations/1 documents (data)
+ opsmaru_incus ──┐  Tama operations profile documents (data)
  Macus runtime ──┤
                  v
    host (e.g. Macus) ── Tama.Dex.Index (SQLite, host-supervised)
@@ -59,7 +59,7 @@ for the host's MCP server.
 ```elixir
 def deps do
   [
-    {:tama_dex, "~> 0.1"}
+    {:tama_dex, "~> 0.2"}
   ]
 end
 ```
@@ -157,7 +157,9 @@ taken effect. tama-dex never retries.
 ### Build a cassette
 
 A producer's CI builds a cassette from its profile documents and publishes
-it with the printed SHA-256:
+it with the printed SHA-256. All documents in one cassette must declare the
+same profile. See the [profile versioning guide](docs/tama-operations-profile.md#versioning)
+for producer opt-in and reader compatibility.
 
 ```console
 mix tama.dex.cassette --name acme --version 1.0.0 \
@@ -183,12 +185,18 @@ list, such as `TamaMCP.Context`; every operation is checked against those
 scopes, so the host's scope on each tool is only an outer gate.
 
 `TamaMCP.Tool` accepts only literal schemas, so a TamaMCP host injects the
-definitions with a small macro:
+definitions with a small macro. The module attribute records the
+compile-time dependency so Mix refreshes the schemas when Dex changes.
 
 ```elixir
 defmodule MyHost.DexTool do
+  @tools [
+    search_tool: Tama.Dex.MCP.search_tool(),
+    execute_tool: Tama.Dex.MCP.execute_tool()
+  ]
+
   defmacro __using__(opts) do
-    tool = apply(Tama.Dex.MCP, Keyword.fetch!(opts, :tool), [])
+    tool = Keyword.fetch!(@tools, Keyword.fetch!(opts, :tool))
 
     quote do
       use TamaMCP.Tool,

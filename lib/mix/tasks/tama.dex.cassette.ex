@@ -119,6 +119,9 @@ defmodule Mix.Tasks.Tama.Dex.Cassette do
 
   defp describe({:duplicate_source, source}, _inputs), do: "source #{source} is given twice"
 
+  defp describe(:profile_mismatch, _inputs),
+    do: "all documents in a cassette must declare the same operation profile"
+
   defp describe(:too_large, _inputs),
     do: "the cassette would be larger than verification accepts (64 MiB)"
 

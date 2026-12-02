@@ -6,6 +6,30 @@ The project follows Semantic Versioning and uses Conventional Commits.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
+### Added
+
+- Added opt-in `tama-operations/2` documents and cassettes, with literal dotted
+  operation IDs in MCP search and execute. Version 1 documents and cassettes
+  remain supported.
+- Added a CI check that builds a cassette with the tagged Dex v0.1.0 writer
+  and imports it alongside a v2 cassette in both copy and rebuild modes.
+
+### Changed
+
+- A cassette now records the profile declared by its documents. A build
+  rejects mixed profiles, and verification checks each embedded document
+  against the manifest. Hosts can import v1 and v2 cassettes into the same
+  index.
+- The release workflow waits for both the package and documentation to be
+  served by Hex before creating the GitHub release.
+
+### Security
+
+- Updated the repository's locked `db_connection` dependency to 2.10.3
+  for [CVE-2026-133555](https://github.com/elixir-ecto/db_connection/security/advisories/GHSA-gmmq-fw75-wq46).
+
 ## [0.1.0] - 2026-11-14
 
 ### Added

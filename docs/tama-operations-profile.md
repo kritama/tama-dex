@@ -1,4 +1,4 @@
-# Tama operations profile (`tama-operations/1`)
+# Tama operations profile
 
 This profile is the standard way for a library or service to publish its
 operations so tama-dex can index, search and execute them. A profile document
@@ -20,7 +20,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 | `openapi` | MUST match `3.1.x`. |
 | `jsonSchemaDialect` | MAY be absent, or MUST be `https://spec.openapis.org/oas/3.1/dialect/base` or `https://json-schema.org/draft/2020-12/schema`. Schemas are validated as JSON Schema 2020-12. |
 | `info.title`, `info.version` | MUST be present. `info.version` is the producer's release version, for example `0.2.0`. |
-| `x-tama-profile` | MUST be exactly `tama-operations/1`. |
+| `x-tama-profile` | MUST be exactly `tama-operations/1` or `tama-operations/2`. |
 | `x-tama-source` | MUST match `^[a-z][a-z0-9_]{0,63}$`. This is the stable source ID that executors are registered under, for example `opsmaru_incus` or `macus`. |
 | `paths` | MUST contain only operation paths (see below). |
 | `components.schemas` | MAY hold shared schemas, named as OpenAPI requires (`^[a-zA-Z0-9._-]+$`). A `$ref` MUST point into `#/components/schemas/` of the same document. External references are rejected. |
@@ -46,7 +46,7 @@ rejected.
 
 | Field | Rule |
 |---|---|
-| `operationId` | MUST match `^[a-z][a-z0-9_]{0,127}$` and equal the path suffix. It MUST be unique within the document, and within the cassette the document is installed in. The same ID MAY appear in other cassettes; hosts address operations by cassette and `operationId`. |
+| `operationId` | MUST follow the identifier grammar for the declared profile and equal the path suffix. It MUST be unique within the document and within the cassette the document is installed in. The same ID MAY appear in other cassettes. Hosts address operations by cassette and `operationId`. |
 | `summary` | MUST be present, at most 120 characters. |
 | `description` | MUST be present, at most 4096 characters. |
 | `tags` | MAY list up to 16 unique strings of at most 64 characters, for example the resource name. |
@@ -59,6 +59,13 @@ rejected.
 | `x-tama-bounds` | MAY be an object of non-negative integers keyed by `^[a-z][a-z0-9_]{0,63}$`, for example `max_items`. It is informational: returned in results, never enforced by Tama.Dex. |
 | `x-tama-identity` | MAY list up to 8 unique top-level property names declared by the `"200"` or `"default"` schema, for example `operation_id` or `status`. When a dispatched result fails validation, tama-dex copies those properties' string, integer or boolean values (each at most 256 bytes) into its `invalid_output` error, so callers can reconcile a call that may already have taken effect. |
 | Other `x-<prefix>-*` | Kept as opaque metadata (at most 16 KiB per operation) and returned with full operation detail, for example `x-opsmaru-requires`. |
+
+In `tama-operations/1`, an operation ID MUST match
+`^[a-z][a-z0-9_]{0,127}$`. In `tama-operations/2`, an operation ID MUST
+contain one or more segments separated by literal periods. Each segment MUST
+match `[a-z][a-z0-9_]*`. The whole ID, including periods, MUST be 1–128 ASCII
+characters. The path suffix follows the same grammar. Dex preserves both
+`process.observe` and `process_observe` as distinct IDs in v2.
 
 Where these rules refer to a schema's top-level `type`, `properties` or
 `required`, or to a property's type, they mean that schema's own keywords. A
@@ -131,9 +138,52 @@ references, MUST be at most 256 KiB once serialized.
 }
 ```
 
+## Dotted ID example
+
+```json
+{
+  "openapi": "3.1.0",
+  "info": {"title": "ExOS operations", "version": "1.0.0"},
+  "x-tama-profile": "tama-operations/2",
+  "x-tama-source": "exos",
+  "paths": {
+    "/operations/process.observe": {
+      "post": {
+        "operationId": "process.observe",
+        "summary": "Observe processes",
+        "description": "Return process observations.",
+        "x-tama-scopes": ["process.read"],
+        "x-tama-destructive": false,
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Process observations",
+            "content": {"application/json": {"schema": {"type": "object"}}}
+          }
+        }
+      }
+    }
+  }
+}
+```
+
 ## Versioning
 
 Unknown `x-tama-*` keys, at document or operation level, are rejected. A new
 `x-tama-*` field, a change that would reject a previously valid document, or a
-change in the meaning of a field each need a new profile version
-(`tama-operations/2`). tama-dex rejects profile versions it doesn't know.
+change in the meaning of a field each need a new profile version.
+tama-dex rejects profile versions it doesn't know.
+
+Dex 0.2.0 introduces support for `tama-operations/2`. Producers can opt in
+once their hosts use a reader with v2 support. Set `x-tama-profile` to
+`tama-operations/2` and use the same literal dotted ID in the path and
+`operationId`, as shown above. Coordinate the v2 contract with opsmaru_incus
+and Macus before either adopts it.
+
+Every source in a built `tama-cassette/1` file must declare the same profile.
+A v2-capable reader can import v1 and v2 cassettes side by side. Keep v1
+documents or cassettes available for hosts that still use Dex 0.1.x or may
+roll back to it.
