@@ -13,10 +13,16 @@ PACKAGE = f"{RELEASE}/staged"
 DOCS = f"{RELEASE}/docs/staged"
 STAGED_URL = "https://hex.invalid/approve"
 DASHBOARD = "https://hex.pm/dashboard"
-KEY = "mock-api-key"
+TOKEN = "mock-access-token"
+CHECKSUM = "a" * 64
+OIDC_CLAIMS = {
+    "repository": "kritama/tama-dex",
+    "workflow_ref": "kritama/tama-dex/.github/workflows/release.yml@refs/heads/main",
+    "environment": "release",
+}
 MISSING = (404, {})
-STAGED = (200, {"status": "staged", "html_url": STAGED_URL})
-APPROVED = (200, {"status": "approved"})
+STAGED = (200, {"status": "staged", "html_url": STAGED_URL, "checksum": CHECKSUM})
+APPROVED = (200, {"status": "approved", "checksum": CHECKSUM})
 SCRIPT = Path(__file__).with_name("hex-release-state.sh")
 
 
@@ -30,7 +36,7 @@ class HexReleaseStateTest(unittest.TestCase):
                     self.send_error(500, "Unexpected request path")
                     return
 
-                expected_auth = None if self.path == RELEASE else KEY
+                expected_auth = None if self.path == RELEASE else f"Bearer {TOKEN}"
                 if self.headers.get("Authorization") != expected_auth:
                     self.send_error(401)
                     return
@@ -52,15 +58,15 @@ class HexReleaseStateTest(unittest.TestCase):
         self.addCleanup(server.shutdown)
         self.api_url = f"http://127.0.0.1:{server.server_port}/api"
 
-    def run_release_check(self, responses, key=KEY):
+    def run_release_check(self, responses, token=TOKEN):
         self.responses.clear()
         self.responses.update(responses)
         return subprocess.run(
-            ["bash", str(SCRIPT), VERSION],
+            ["bash", str(SCRIPT), VERSION, CHECKSUM],
             env={
                 **os.environ,
                 "HEX_API_URL": self.api_url,
-                "HEX_API_KEY": key,
+                "HEX_ACCESS_TOKEN": token,
                 "NO_PROXY": "127.0.0.1",
                 "no_proxy": "127.0.0.1",
             },
@@ -76,12 +82,14 @@ class HexReleaseStateTest(unittest.TestCase):
         )
 
     def test_live_package_and_docs_need_no_authentication(self):
-        result = self.run_release_check({RELEASE: (200, {"has_docs": True})}, key="")
+        release = {"has_docs": True, "checksum": CHECKSUM, "oidc_claims": OIDC_CLAIMS}
+        result = self.run_release_check({RELEASE: (200, release)}, token="")
         self.assert_state(result, "live", "live")
 
     def test_live_package_with_staged_docs(self):
+        release = {"has_docs": False, "checksum": CHECKSUM, "oidc_claims": OIDC_CLAIMS}
         result = self.run_release_check(
-            {RELEASE: (200, {"has_docs": False}), PACKAGE: MISSING, DOCS: STAGED}
+            {RELEASE: (200, release), PACKAGE: MISSING, DOCS: STAGED}
         )
         self.assert_state(result, "live", "staged", STAGED_URL)
 
@@ -117,6 +125,7 @@ class HexReleaseStateTest(unittest.TestCase):
         for response, diagnostic in [
             ((200, {"status": "unknown"}), "an unknown status"),
             ((200, {}), "without a readable status"),
+            ((401, {}), "Hex answered 401"),
             ((503, {}), "Hex answered 503"),
         ]:
             with self.subTest(diagnostic=diagnostic):
@@ -124,6 +133,26 @@ class HexReleaseStateTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(result.stdout, "")
                 self.assertIn(diagnostic, result.stderr)
+
+    def test_live_release_requires_matching_archive_and_provenance(self):
+        expected = {"has_docs": True, "checksum": CHECKSUM, "oidc_claims": OIDC_CLAIMS}
+        for changes, diagnostic in [
+            ({"checksum": "b" * 64}, "does not match the built archive"),
+            ({"oidc_claims": {}}, "Workload Identity provenance"),
+            ({"has_docs": None}, "did not report whether"),
+        ]:
+            with self.subTest(diagnostic=diagnostic):
+                result = self.run_release_check({RELEASE: (200, {**expected, **changes})})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(diagnostic, result.stderr)
+
+    def test_staged_package_requires_matching_archive(self):
+        staged = {**STAGED[1], "checksum": "b" * 64}
+        result = self.run_release_check({RELEASE: MISSING, PACKAGE: (200, staged)})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("does not match the built archive", result.stderr)
 
 
 if __name__ == "__main__":
