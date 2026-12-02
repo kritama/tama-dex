@@ -75,6 +75,9 @@ jobs:
       - name: Test release retries against a mock Hex API
         run: python3 .github/scripts/test_hex_release_state.py
 
+      - name: Test the Hex Workload Identity token exchange
+        run: python3 .github/scripts/test_hex_workload_token.py
+
   cassette_compatibility:
     name: Released cassette compatibility
     runs-on: ubuntu-latest
