@@ -38,11 +38,18 @@ defmodule Tama.Dex.MCP do
   ## A TamaMCP host
 
   `TamaMCP.Tool` takes literal schemas, so a host builds its two tool
-  modules with a macro that injects the definitions at compile time:
+  modules with a macro that injects the definitions at compile time.
+  The module attribute records the compile-time dependency so Mix refreshes
+  the wrappers when the definitions change.
 
       defmodule MyHost.DexTool do
+        @tools [
+          search_tool: Tama.Dex.MCP.search_tool(),
+          execute_tool: Tama.Dex.MCP.execute_tool()
+        ]
+
         defmacro __using__(opts) do
-          tool = apply(Tama.Dex.MCP, Keyword.fetch!(opts, :tool), [])
+          tool = Keyword.fetch!(@tools, Keyword.fetch!(opts, :tool))
 
           quote do
             use TamaMCP.Tool,
@@ -98,11 +105,16 @@ defmodule Tama.Dex.MCP do
   alias Tama.Dex.Index
   alias Tama.Dex.Issues
   alias Tama.Dex.JSON
+  alias Tama.Dex.Profile
   alias Tama.Dex.Search
 
   @max_query_bytes 512
   @cassette_pattern "^[a-z][a-z0-9_]{0,63}$"
-  @operation_id_pattern "^[a-z][a-z0-9_]{0,127}$"
+  @operation_id_schema Map.put(
+                         Profile.dotted_operation_id_schema(),
+                         "description",
+                         "The literal operation ID, copied from a search result."
+                       )
 
   @type definition :: %{
           name: String.t(),
@@ -181,11 +193,7 @@ defmodule Tama.Dex.MCP do
         "pattern" => @cassette_pattern,
         "description" => "The cassette, copied from a search result."
       },
-      "operation_id" => %{
-        "type" => "string",
-        "pattern" => @operation_id_pattern,
-        "description" => "The operation ID, copied from a search result."
-      },
+      "operation_id" => @operation_id_schema,
       "input" => %{
         "type" => "object",
         "description" =>

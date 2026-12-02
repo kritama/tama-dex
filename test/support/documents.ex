@@ -11,8 +11,8 @@ defmodule Tama.Dex.TestSupport.Documents do
   @doc """
   A valid document for `source` holding one read operation per ID.
 
-  Options: `:version` (the `info.version`), `:summary` (a function of the
-  ID) and `:property` (an extra input property name, to vary the schemas).
+  Options include `:profile`, `:version` (the `info.version`), `:summary`
+  (a function of the ID) and `:property` (an extra input property name).
   """
   def document(source, ids, opts \\ []) do
     summary = Keyword.get(opts, :summary, &"Operation #{&1}")
@@ -24,13 +24,35 @@ defmodule Tama.Dex.TestSupport.Documents do
         "title" => "#{source} operations",
         "version" => Keyword.get(opts, :version, "1.0.0")
       },
-      "x-tama-profile" => "tama-operations/1",
+      "x-tama-profile" => Keyword.get(opts, :profile, "tama-operations/1"),
       "x-tama-source" => source,
       "paths" =>
         Map.new(ids, fn id ->
           {"/operations/#{id}", %{"post" => operation(id, summary.(id), property)}}
         end)
     }
+  end
+
+  def valid_operation_ids do
+    ["a", "process_observe", "process.observe", "a1_b.c2_d", "a." <> String.duplicate("b", 126)]
+  end
+
+  def invalid_operation_ids do
+    [
+      "",
+      ".process",
+      "process.",
+      "process..observe",
+      "2process",
+      "process.2observe",
+      "process._observe",
+      "process.Observe",
+      "process.ob-serve",
+      "process/observe",
+      "process.é",
+      "process.observe\n",
+      "a." <> String.duplicate("b", 127)
+    ]
   end
 
   defp operation(id, summary, property) do

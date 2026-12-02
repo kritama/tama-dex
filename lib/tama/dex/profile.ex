@@ -1,10 +1,9 @@
 defmodule Tama.Dex.Profile do
   @moduledoc """
-  Validates documents in the Tama operations profile, `tama-operations/1`.
+  Validates documents declaring `tama-operations/1` or `tama-operations/2`.
 
   The profile is defined in `docs/tama-operations-profile.md`, and its
-  document shape is published as JSON Schema 2020-12 in
-  `priv/profile/tama-operations-1.schema.json`.
+  document shapes are published as JSON Schema 2020-12 in `priv/profile/`.
 
   `validate/1` is pure: it starts no process and reads no file or network
   resource. Producers can use it as a test-only dependency to check their
@@ -18,9 +17,15 @@ defmodule Tama.Dex.Profile do
   alias Tama.Dex.Profile.Schemas
 
   @profile "tama-operations/1"
-  @schema_path Path.expand("../../../priv/profile/tama-operations-1.schema.json", __DIR__)
+  @dotted_profile "tama-operations/2"
+  @schema_dir Path.expand("../../../priv/profile", __DIR__)
+  @schema_path Path.join(@schema_dir, "tama-operations-1.schema.json")
+  @dotted_schema_path Path.join(@schema_dir, "tama-operations-2.schema.json")
   @external_resource @schema_path
+  @external_resource @dotted_schema_path
   @json_schema @schema_path |> File.read!() |> Jason.decode!()
+  @dotted_schema @dotted_schema_path |> File.read!() |> Jason.decode!()
+  @schemas %{@profile => @json_schema, @dotted_profile => @dotted_schema}
 
   @limits [
     max_document_bytes: 4 * 1024 * 1024,
@@ -30,13 +35,23 @@ defmodule Tama.Dex.Profile do
   @max_extension_bytes 16 * 1024
   @max_json_issues 32
 
-  @doc "The profile version this module validates, `#{@profile}`."
+  @doc "The default profile version, `#{@profile}`."
   @spec profile() :: String.t()
   def profile, do: @profile
 
-  @doc "The profile's published JSON Schema, as decoded JSON."
+  @doc "The default profile's published JSON Schema, as decoded JSON."
   @spec json_schema() :: map()
   def json_schema, do: @json_schema
+
+  @doc false
+  @spec supported?(term()) :: boolean()
+  def supported?(profile), do: is_map_key(@schemas, profile)
+
+  @doc false
+  @spec dotted_operation_id_schema() :: map()
+  def dotted_operation_id_schema do
+    get_in(@dotted_schema, ["$defs", "operation", "properties", "operationId"])
+  end
 
   @doc """
   The profile's limits: `max_document_bytes` (4 MiB), `max_operations`
@@ -83,7 +98,7 @@ defmodule Tama.Dex.Profile do
   it fails:
 
   1. The document is JSON data.
-  2. `x-tama-profile` is `#{@profile}`. Otherwise the only issue is
+  2. `x-tama-profile` is `#{@profile}` or `#{@dotted_profile}`. Otherwise the only issue is
      `:unsupported_profile`, and no operation is read.
   3. The serialized document is at most 4 MiB and holds at most 1024
      operations. Otherwise no schema is compiled.
@@ -156,11 +171,19 @@ defmodule Tama.Dex.Profile do
 
   # Profile version
 
-  defp check_profile(%{"x-tama-profile" => @profile}), do: :ok
-
-  defp check_profile(_document) do
-    {:error,
-     [issue(["x-tama-profile"], :unsupported_profile, "x-tama-profile must be #{@profile}")]}
+  defp check_profile(document) do
+    if supported?(document["x-tama-profile"]) do
+      :ok
+    else
+      {:error,
+       [
+         issue(
+           ["x-tama-profile"],
+           :unsupported_profile,
+           "x-tama-profile must be #{@profile} or #{@dotted_profile}"
+         )
+       ]}
+    end
   end
 
   # Limits
@@ -233,27 +256,27 @@ defmodule Tama.Dex.Profile do
 
   defp operations(_document), do: []
 
-  defp shape_issues(document) do
-    {:ok, schema} = JSONSchex.compile(@json_schema)
+  defp shape_issues(%{"x-tama-profile" => profile} = document) do
+    {:ok, schema} = JSONSchex.compile(Map.fetch!(@schemas, profile))
 
     case JSONSchex.validate(schema, document) do
       :ok -> []
-      {:error, errors} -> Enum.flat_map(errors, &shape_issue/1)
+      {:error, errors} -> Enum.flat_map(errors, &shape_issue(&1, profile))
     end
   end
 
-  defp shape_issue(%{rule: :required, path: path, context: %{contrast: missing}}) do
+  defp shape_issue(%{rule: :required, path: path, context: %{contrast: missing}}, _profile) do
     for name <- List.wrap(missing) do
       issue(Enum.reverse(path) ++ [name], :missing_field, "#{name} is required")
     end
   end
 
-  defp shape_issue(%{rule: :boolean_schema, path: path}) do
+  defp shape_issue(%{rule: :boolean_schema, path: path}, profile) do
     path = Enum.reverse(path)
-    [unknown_issue(Enum.drop(path, -1), List.last(path), path)]
+    [unknown_issue(Enum.drop(path, -1), List.last(path), path, profile)]
   end
 
-  defp shape_issue(error) do
+  defp shape_issue(error, _profile) do
     message =
       error
       |> JSONSchex.format_error()
@@ -263,16 +286,16 @@ defmodule Tama.Dex.Profile do
     [issue(Enum.reverse(error.path), :invalid_field, message)]
   end
 
-  defp unknown_issue(_parent, "x-tama-" <> _ = key, path),
-    do: issue(path, :unknown_extension, "#{key} is not defined by #{@profile}")
+  defp unknown_issue(_parent, "x-tama-" <> _ = key, path, profile),
+    do: issue(path, :unknown_extension, "#{key} is not defined by #{profile}")
 
-  defp unknown_issue(["paths"], key, path),
+  defp unknown_issue(["paths"], key, path, _profile),
     do: issue(path, :invalid_path, "path #{key} must be /operations/{operationId}")
 
-  defp unknown_issue([], "webhooks", path),
+  defp unknown_issue([], "webhooks", path, _profile),
     do: issue(path, :unknown_field, "webhooks are not allowed")
 
-  defp unknown_issue(_parent, key, path),
+  defp unknown_issue(_parent, key, path, _profile),
     do: issue(path, :unknown_field, "#{key} is not allowed here")
 
   defp duplicate_issues(operations) do
@@ -509,7 +532,7 @@ defmodule Tama.Dex.Profile do
       |> Enum.sort_by(& &1.operation_id)
 
     %Document{
-      profile: @profile,
+      profile: document["x-tama-profile"],
       source: source,
       title: get_in(document, ["info", "title"]),
       version: get_in(document, ["info", "version"]),

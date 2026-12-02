@@ -1,6 +1,7 @@
 defmodule Tama.Dex.MCPTest do
   use ExUnit.Case, async: true
 
+  import Tama.Dex.TestSupport.Cassettes, only: [build!: 4]
   import Tama.Dex.TestSupport.Documents
 
   alias Tama.Dex.Index
@@ -145,6 +146,19 @@ defmodule Tama.Dex.MCPTest do
       refute valid?(schema, Map.put(arguments, "input", []))
     end
 
+    test "the execute input accepts the same identifier grammar as profile v2" do
+      schema = HostExecute.definition()["inputSchema"]
+      arguments = %{"cassette" => "exos", "input" => %{}}
+
+      for id <- valid_operation_ids() do
+        assert valid?(schema, Map.put(arguments, "operation_id", id)), inspect(id)
+      end
+
+      for id <- invalid_operation_ids() do
+        refute valid?(schema, Map.put(arguments, "operation_id", id)), inspect(id)
+      end
+    end
+
     test "both input schemas reject unknown properties" do
       refute valid?(MCP.search_tool().input_schema, %{"scopes" => ["incus.delete"]})
 
@@ -194,6 +208,54 @@ defmodule Tama.Dex.MCPTest do
       arguments = %{"cassette" => "macus", "operation_id" => "list_instances", "input" => %{}}
 
       assert %{"result" => %{}} = HostExecute.call(index, arguments, context, executors())
+    end
+
+    @tag :tmp_dir
+    test "search and execute preserve the literal dotted ID and enforce its scope",
+         %{index: index, tmp_dir: dir} do
+      doc =
+        "exos"
+        |> document(["process.observe", "process_observe"], profile: "tama-operations/2")
+        |> put_in(["paths", "/operations/process.observe", "post", "x-tama-scopes"], [
+          "process.read"
+        ])
+
+      built = build!(dir, "exos.tama-cassette", [doc], name: "exos", version: "1.0.0")
+      assert {:ok, %{mode: :copy}} = Tama.Dex.import(index, built.path, sha256: built.sha256)
+
+      search_args = %{"query" => "process.observe", "cassette" => "exos"}
+      context = caller(["ops.search", "ops.execute", "test.read", "process.read"])
+
+      assert %{"results" => [dotted, %{"operation_id" => "process_observe"}]} =
+               index |> HostSearch.call(search_args, context) |> assert_search_output()
+
+      assert %{"cassette" => "exos", "operation_id" => "process.observe"} = dotted
+      arguments = dotted |> Map.take(["cassette", "operation_id"]) |> Map.put("input", %{})
+      executors = %{"exos" => {CountingExecutor, test: self()}}
+
+      assert %{
+               "cassette" => "exos",
+               "operation_id" => "process.observe",
+               "source" => "exos",
+               "result" => %{}
+             } =
+               index
+               |> HostExecute.call(arguments, context, executors)
+               |> assert_execute_output()
+
+      assert_received {:executed, %{operation_id: "process.observe", context: ^context}, %{}}
+
+      restricted = caller(["ops.search", "ops.execute", "test.read"])
+
+      assert %{"results" => [%{"operation_id" => "process_observe"}]} =
+               index |> HostSearch.call(search_args, restricted) |> assert_search_output()
+
+      assert %{"error" => %{"kind" => "not_found", "dispatched" => false}} =
+               index
+               |> HostExecute.call(arguments, restricted, executors)
+               |> assert_execute_output()
+
+      refute_executed()
     end
   end
 
@@ -429,6 +491,13 @@ defmodule Tama.Dex.MCPTest do
             "execute"
           ] do
         assert %{"error" => %{"kind" => "invalid_arguments"}} = execute(index, arguments)
+      end
+
+      for id <- invalid_operation_ids() do
+        arguments = Map.put(exec_arguments(), "operation_id", id)
+
+        assert %{"error" => %{"kind" => "invalid_arguments", "dispatched" => false}} =
+                 execute(index, arguments)
       end
 
       refute_received :looked_up

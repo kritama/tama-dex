@@ -6,6 +6,12 @@ The project follows Semantic Versioning and uses Conventional Commits.
 
 ## [Unreleased]
 
+### Added
+
+- Added opt-in `tama-operations/2` documents and cassettes, with literal dotted
+  operation IDs in MCP search and execute. Version 1 documents and cassettes
+  remain supported.
+
 ## [0.1.0] - 2026-11-14
 
 ### Added

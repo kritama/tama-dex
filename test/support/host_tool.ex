@@ -58,9 +58,13 @@ defmodule Tama.Dex.TestSupport.DexTool do
   @moduledoc false
 
   # The host macro from Tama.Dex.MCP's documentation, over HostTool.
+  @tools [
+    search_tool: Tama.Dex.MCP.search_tool(),
+    execute_tool: Tama.Dex.MCP.execute_tool()
+  ]
 
   defmacro __using__(opts) do
-    tool = apply(Tama.Dex.MCP, Keyword.fetch!(opts, :tool), [])
+    tool = Keyword.fetch!(@tools, Keyword.fetch!(opts, :tool))
 
     quote do
       use Tama.Dex.TestSupport.HostTool,

@@ -1,6 +1,6 @@
 defmodule Tama.Dex.Document do
   @moduledoc """
-  A validated `tama-operations/1` document, as returned by
+  A validated Tama operations profile document, as returned by
   `Tama.Dex.Profile.validate/1`.
 
   - `source` is the document's `x-tama-source`, the ID executors are

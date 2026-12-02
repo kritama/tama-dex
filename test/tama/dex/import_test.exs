@@ -141,6 +141,50 @@ defmodule Tama.Dex.ImportTest do
     assert Enum.map(Tama.Dex.cassettes(index), & &1.cassette) == ["macus", "opsmaru_incus"]
   end
 
+  test "both profiles coexist with the same dotted IDs and scope filtering in each import mode",
+       %{tmp_dir: dir} do
+    legacy = incus!(dir, "0.2.0")
+
+    document =
+      "exos"
+      |> document(["process.observe", "process_observe"], profile: "tama-operations/2")
+      |> put_in(["paths", "/operations/process.observe", "post", "x-tama-scopes"], [
+        "process.read"
+      ])
+
+    built = build!(dir, "exos.tama-cassette", [document], name: "exos", version: "1.0.0")
+
+    for {mode, opts} <- [copy: [sha256: built.sha256], rebuild: []] do
+      index = start_index!()
+      assert {:ok, %{mode: :copy}} = Tama.Dex.import(index, legacy.path, sha256: legacy.sha256)
+      assert {:ok, %{mode: ^mode}} = Tama.Dex.import(index, built.path, opts)
+
+      assert ids(index, "exos") == ["process.observe", "process_observe"]
+      assert [{"opsmaru_incus", "incus_instance_list"}] = search_ids(index, "instance list")
+
+      assert search_ids(index, "process.observe", scopes: ["process.read", "test.read"]) ==
+               [{"exos", "process.observe"}, {"exos", "process_observe"}]
+
+      assert search_ids(index, "process.observe", scopes: ["test.read"]) ==
+               [{"exos", "process_observe"}]
+    end
+  end
+
+  test "a pinned manifest profile mismatch leaves the installed operations intact",
+       %{tmp_dir: dir} do
+    index = start_index!()
+    legacy = incus!(dir, "0.2.0")
+    assert {:ok, _} = Tama.Dex.import(index, legacy.path)
+
+    altered = incus!(dir, "0.2.1", drop: "incus_instance_list")
+    tamper!(altered.path, "UPDATE cassette_manifest SET profile = 'tama-operations/2'")
+
+    assert Tama.Dex.import(index, altered.path, sha256: sha256!(altered.path)) ==
+             {:error, {:profile_mismatch, "opsmaru_incus"}}
+
+    assert [{"opsmaru_incus", "incus_instance_list"}] = search_ids(index, "instance list")
+  end
+
   describe "an upgrade" do
     for pinned <- [true, false] do
       test "drops operations the new version lacks (pinned: #{pinned})", %{tmp_dir: dir} do

@@ -13,7 +13,7 @@ defmodule Tama.Dex.Profile.Issue do
   |---|---|
   | `:invalid_document` | The document isn't a JSON object. |
   | `:invalid_json` | A value isn't JSON data (for example an atom, a tuple or a non-string key). |
-  | `:unsupported_profile` | `x-tama-profile` is missing or isn't `tama-operations/1`. |
+  | `:unsupported_profile` | `x-tama-profile` is missing or names an unsupported version. |
   | `:document_too_large` | The serialized document is over 4 MiB. |
   | `:too_many_operations` | The document holds more than 1024 operations. |
   | `:missing_field` | A required field is absent. |
