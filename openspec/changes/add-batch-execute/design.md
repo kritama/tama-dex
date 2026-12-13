@@ -41,14 +41,24 @@ The host enforces target and provider checks and excludes interactive and owner-
   | {:refused, TamaDEX.Error.t()}
   | {:pending, String.t()}
   | {:outcomes, String.t() | nil, [entry()]}
-@optional_callbacks execute_batch: 2
+@callback validate_batch([{TamaDEX.Call.t(), map()}], :stop | :continue) ::
+  :ok | {:error, pos_integer(), :not_batchable | :incompatible_target | :incompatible_provider}
+@optional_callbacks execute_batch: 2, validate_batch: 2
 ```
 
 Map a verified pause to `{:approval_required, approval}`, an explicit pre-dispatch refusal to `{:refused, reason}`, an accepted execution still running to `{:pending, execution_id}` and terminal receipts to `{:outcomes, execution_id, entries}` as shown above. Here `entries` pairs each one-based request index with its outcome. Check identity and uniqueness before exposing a result. Preserve successful receipts even when others are missing. Never label a missing result as a confirmed failure.
 
 Use the same tags for the library return, normalizing outcomes into request order. A refusal carries a bounded error with `dispatched: false`. Approval carries exactly the four string keys shown below. Require bounded nonempty identifiers and a verified digest. A synchronous local executor can omit execution identity via `nil`. The remote adapter maps stable step IDs to indices and checks execution identity before returning results. It owns signing, version selection, idempotency and status lookup. Dex never creates remote IDs.
 
-Invoke the callback once if exported. Without it, allow sequential calls only for sources the host explicitly designates local with a trusted `batch_fallback: :local` registration option. Default to `not_batchable` otherwise. A remote host must check support before submission. Never decompose a remote batch. In local fallback validate every returned JSON result or operation error against the same contract as `execute/5`. A valid operation error stops the suffix under `stop` and permits the next call under `continue`.
+If the executor exports `execute_batch/2`, invoke it once. That adapter checks whole-batch eligibility before dispatch. Skip the local validator even if both callbacks exist. A remote host must check support before submission. Never decompose a remote batch.
+
+#### Local eligibility before sequential execution
+
+Without `execute_batch/2`, require both a trusted host registration of `batch_fallback: :local` and an exported `validate_batch/2`. Neither the caller nor a cassette may opt in. After all ordinary Dex checks pass, call the registered validator once with the complete ordered list of checked call/input pairs and the mode. Use trusted host policy and caller context to check every operation and input, excluding interactive and owner-only calls and enforcing a common target and compatible provider. The validator must have no side effects and must never dispatch.
+
+Only `:ok` permits sequential `execute/2` calls on those same pairs in order. For `{:error, step, kind}`, report the first offending one-based index in `details.step`. Preserve `not_batchable` for an ineligible operation. Map target or provider mismatch to `batch_refused` with the safe reason in `details.kind`. Missing opt-in or validator, invalid replies (including out-of-range indices), raises, throws and exits yield a bounded `not_batchable` without fabricated step details. All such refusals carry `dispatched: false` in either mode. Never expose exception data.
+
+After admission validate every returned JSON result or operation error against the same contract as `execute/5`. A valid operation error stops the suffix under `stop` and permits the next call under `continue`.
 
 ### 4. MCP output and recovery
 

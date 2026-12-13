@@ -7,7 +7,8 @@
 tama-dex SHALL define the `TamaDEX.Executor` behaviour as the only way
 `execute` hands a validated call to a host.
 
-- It MAY implement the optional `execute_batch/2` callback defined by `batch-execute`.
+- It MAY implement `execute_batch/2` for whole batches. Executors opting into
+  sequential fallback MUST implement `validate_batch/2` as defined by `batch-execute`.
 - It SHALL have one required callback, `execute(call, input)`, returning `{:ok, map}`
   or `{:error, map}`. Any other return value, or a map that isn't JSON data
   (string keys and JSON values, as decoded JSON), is reported as

@@ -595,8 +595,9 @@ readiness that may lag runtime readiness.
 
 On 2026-11-12 the user chose an Elixir behaviour for the calling side.
 
-- **`TamaDEX.Executor`** has an optional `execute_batch/2` callback described in
-  `add-batch-execute` and one required callback, `execute(call, input)`. The
+- **`TamaDEX.Executor`** requires `execute(call, input)`. The optional callbacks
+  `execute_batch/2` and `validate_batch/2` follow `add-batch-execute`.
+  The
   `%TamaDEX.Call{}` carries the cassette, source, operation ID, the verified
   scopes tama-dex checked, the host `context` (the caller, for the MCP
   handler) and the registration `opts`. Passing the checked scopes in the

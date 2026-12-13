@@ -90,7 +90,20 @@ The output SHALL contain an ordered entry per requested step with original casse
 
 ### Requirement: Sequential fallback
 
-Only a host-designated local executor without the callback SHALL be eligible for sequential fallback through `execute/2`. Dex SHALL stop on a validated operation failure under `stop` and proceed under `continue`. An invalid response, exception, exit or throw SHALL halt dispatch in either mode.
+Sequential execution SHALL require a trusted `batch_fallback: :local` registration, absence of `execute_batch/2` and a side-effect-free `validate_batch/2` callback. After ordinary preflight, Dex SHALL call this validator once with all checked call/input pairs in order and the error mode. The validator SHALL check operation eligibility, target and provider compatibility using host policy. Only `:ok` SHALL allow `execute/2` on those same pairs. A refusal SHALL prevent all dispatch in both modes.
+
+After successful local validation Dex SHALL stop on a validated operation failure under `stop` and proceed under `continue`. An invalid response, exception, exit or throw during execution SHALL halt dispatch in either mode.
+
+#### Scenario: Late ineligible operation
+
+- **WHEN** local steps 1 and 2 are eligible but step 3 is interactive and the validator returns `{:error, 3, :not_batchable}`
+- **THEN** both `stop` and `continue` return `not_batchable` with `details.step` equal to 3 and `dispatched: false`
+- **AND** no `execute/2` call occurs.
+
+#### Scenario: Local eligibility cannot be established
+
+- **WHEN** a local fallback registration lacks the validator or the validator raises, throws, exits or returns malformed data
+- **THEN** Dex SHALL return `not_batchable` with `dispatched: false` without running any step.
 
 #### Scenario: Uncertain local outcome
 
