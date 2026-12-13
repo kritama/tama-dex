@@ -2,7 +2,7 @@
 
 ## Context
 
-Dex validates the document profile in two stages. The JSON Schema defines both the path-key pattern and the `operationId` pattern. The Elixir validator checks exact path-suffix equality and duplicates. Separately, the MCP execute schema applies its own identifier pattern. Search, lookup and dispatch already use the literal ID stored under the cassette. The cassette manifest records one profile, and the reader currently accepts only the version returned by `Tama.Dex.Profile.profile/0`.
+Dex validates the document profile in two stages. The JSON Schema defines both the path-key pattern and the `operationId` pattern. The Elixir validator checks exact path-suffix equality and duplicates. Separately, the MCP execute schema applies its own identifier pattern. Search, lookup and dispatch already use the literal ID stored under the cassette. The cassette manifest records one profile, and the reader currently accepts only the version returned by `TamaDEX.Profile.profile/0`.
 
 ## Goals / Non-Goals
 

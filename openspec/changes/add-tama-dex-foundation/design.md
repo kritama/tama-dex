@@ -61,7 +61,7 @@
 
 The library has no `Application` module.
 
-- **Index process:** `Tama.Dex.Index.start_link(opts)` starts one GenServer
+- **Index process:** `TamaDEX.Index.start_link(opts)` starts one GenServer
   that holds the index's state and links two worker processes, each owning
   one exqlite connection. The reader runs `search`, `describe` and lookups.
   The writer runs loads and imports, one at a time. The index process does
@@ -109,27 +109,27 @@ The library has no `Application` module.
 - **Public API:**
 
 ```elixir
-Tama.Dex.Profile.validate(document) :: {:ok, Tama.Dex.Document.t()} | {:error, [Tama.Dex.Profile.Issue.t()]}
-Tama.Dex.load(index, document, cassette: name, timeout: ms)
+TamaDEX.Profile.validate(document) :: {:ok, TamaDEX.Document.t()} | {:error, [TamaDEX.Profile.Issue.t()]}
+TamaDEX.load(index, document, cassette: name, timeout: ms)
   :: {:ok, %{cassette, source, operations, changed}} | {:error, term}
-Tama.Dex.import(index, path, sha256: pin, as: name, timeout: ms, async: boolean)
+TamaDEX.import(index, path, sha256: pin, as: name, timeout: ms, async: boolean)
   :: {:ok, %{cassette, version, mode, changed, sources: [...]}} | {:ok, reference} | {:error, term}
-Tama.Dex.Index.status(index)        :: :ready | :empty | {:importing, progress} | {:failed, reason}
-Tama.Dex.unload(index, cassette)    :: :ok
-Tama.Dex.cassettes(index)           :: [%{cassette, kind, version, status, mode, digest, loaded_at, sources: [...]}]
-Tama.Dex.search(index, query, opts) :: {:ok, %{results: [...], truncated: boolean}} | {:error, :not_ready}
-Tama.Dex.describe(index, cassette, operation_id, scopes: scopes) :: {:ok, map} | {:error, :not_found | :not_ready}
-Tama.Dex.execute(index, cassette, operation_id, input,
+TamaDEX.Index.status(index)        :: :ready | :empty | {:importing, progress} | {:failed, reason}
+TamaDEX.unload(index, cassette)    :: :ok
+TamaDEX.cassettes(index)           :: [%{cassette, kind, version, status, mode, digest, loaded_at, sources: [...]}]
+TamaDEX.search(index, query, opts) :: {:ok, %{results: [...], truncated: boolean}} | {:error, :not_ready}
+TamaDEX.describe(index, cassette, operation_id, scopes: scopes) :: {:ok, map} | {:error, :not_found | :not_ready}
+TamaDEX.execute(index, cassette, operation_id, input,
                  scopes: scopes, executors: %{source => module | {module, opts}}, context: term)
   :: {:ok, %{cassette, operation_id, source, result}}
    | {:error, %{cassette, operation_id, source, operation_error}}
-   | {:error, Tama.Dex.Error.t()}
-Tama.Dex.MCP.search_tool() / execute_tool()          # definitions as data
-Tama.Dex.MCP.handle_search(index, args, caller)      # JSON-safe map
-Tama.Dex.MCP.handle_execute(index, args, caller, executors)
+   | {:error, TamaDEX.Error.t()}
+TamaDEX.MCP.search_tool() / execute_tool()          # definitions as data
+TamaDEX.MCP.handle_search(index, args, caller)      # JSON-safe map
+TamaDEX.MCP.handle_execute(index, args, caller, executors)
 
-@callback Tama.Dex.Executor.execute(Tama.Dex.Call.t(), input :: map) :: {:ok, map} | {:error, map}
-%Tama.Dex.Call{cassette, source, operation_id, scopes, context, opts}
+@callback TamaDEX.Executor.execute(TamaDEX.Call.t(), input :: map) :: {:ok, map} | {:error, map}
+%TamaDEX.Call{cassette, source, operation_id, scopes, context, opts}
 ```
 
 
@@ -161,7 +161,7 @@ The profile itself is defined in `docs/tama-operations-profile.md`.
     carry them.
   - The success branch of `output_schema` → `200`, and the error branch →
     `default`.
-- **Validation:** `Tama.Dex.Profile.validate/1` is pure. It validates the
+- **Validation:** `TamaDEX.Profile.validate/1` is pure. It validates the
   document shape against `priv/profile/tama-operations-1.schema.json`, then
   applies the semantic rules JSON Schema can't express:
   - the path suffix equals `operationId`;
@@ -350,9 +350,9 @@ first error:
    cassettes. A cassette whose first import is still running returns
    `not_ready`.
 2. **Executor:** `executors[source]` must be a module implementing
-   `Tama.Dex.Executor`, or `{module, opts}`, otherwise `no_executor` (Decision
+   `TamaDEX.Executor`, or `{module, opts}`, otherwise `no_executor` (Decision
    11). It is called as `module.execute(call, input)` with a
-   `%Tama.Dex.Call{}` and returns `{:ok, map} | {:error, map}`.
+   `%TamaDEX.Call{}` and returns `{:ok, map} | {:error, map}`.
 3. **Input shape:** must be a JSON object (a map with string keys and JSON
    values) at most 1 MiB once encoded, otherwise `invalid_input`. Atom keys
    are rejected here rather than silently failing the schema.
@@ -382,10 +382,10 @@ first error:
 8. **Return:** `{:ok, %{cassette, operation_id, source, result}}`, or, for
    the executor's own valid error,
    `{:error, %{cassette, operation_id, source, operation_error: error}}` with
-   `error` unchanged. Callers match `%Tama.Dex.Error{}` first. An operation
+   `error` unchanged. Callers match `%TamaDEX.Error{}` first. An operation
    error always means the operation ran.
 
-`Tama.Dex.Error` has `kind`, `dispatched` (boolean), a bounded `message` and
+`TamaDEX.Error` has `kind`, `dispatched` (boolean), a bounded `message` and
 optional bounded `details`. Only `execute/5` returns it. `search/3` and
 `describe/4` dispatch nothing, so they return bare `{:error, :not_found}` or
 `{:error, :not_ready}`. The MCP handlers encode both forms as `error` objects
@@ -401,17 +401,18 @@ with a `kind` and `dispatched`.
 
 ### 7. MCP tool definitions
 
-`Tama.Dex.MCP.search_tool/0` and `execute_tool/0` return
+`TamaDEX.MCP.search_tool/0` and `execute_tool/0` return
 `%{name, title, description, input_schema, output_schema, annotations}`.
 
 - **`search` input:** `{query?, cassette?, source?, tags?, limit?,
   include_schemas?}`. Each result carries its `cassette`.
-- **`execute` input:** `{cassette, operation_id, input}`, all required. The
+- See `add-batch-execute` for the batch input and response forms.
+- **Single-call `execute` input:** `{cassette, operation_id, input}`, all required. The
   agent copies `cassette` and `operation_id` from a search result.
 - **Not ready:** both handlers return a `not_ready` error object while the
   index has nothing committed.
 - **`search` output** is `{results, truncated}` or a tama-dex error object.
-- **`execute` output** is one of:
+- **Single-call `execute` output** is one of:
   - a result: `{cassette, operation_id, source, result}`;
   - an operation error, the executor's own valid error:
     `{cassette, operation_id, source, operation_error, dispatched: true}`;
@@ -442,7 +443,7 @@ with a `kind` and `dispatched`.
   - `[:tama_dex, :index, :recreated]`, when a database with an unknown schema
     version is recreated;
   - `[:tama_dex, :index, :status]`, on each change of
-    `Tama.Dex.Index.status/1` (Decision 10).
+    `TamaDEX.Index.status/1` (Decision 10).
 - **Metadata:** limited to the cassette, source, operation ID, import mode,
   `changed`, status, counts, result kind and durations. Never query text
   beyond its length, inputs, results, schemas or file paths.
@@ -451,7 +452,7 @@ with a `kind` and `dispatched`.
   stacktrace can carry caller data, such as a function clause's arguments.
   Its `reason` is reduced to the exception's module or an atom, and each
   stacktrace entry keeps its arity in place of its arguments. The caller
-  still receives the original exception. `Tama.Dex.Telemetry` documents
+  still receives the original exception. `TamaDEX.Telemetry` documents
   every event.
 
 ### 9. Cassettes
@@ -480,7 +481,7 @@ imports. The user's target flow:
   wall-clock time, so `loaded_at` is set at import. The build ends with
   `VACUUM`, so the file is compact. Identical bytes are not guaranteed across
   SQLite versions, so identity is the content digest.
-- **Build:** `Tama.Dex.Cassette.build(documents, path, name: name, version:
+- **Build:** `TamaDEX.Cassette.build(documents, path, name: name, version:
   version)` validates every document, rejects duplicate sources and IDs
   within the cassette, writes to a temporary file and renames it into place.
   `mix tama.dex.cassette --name opsmaru_incus --version 0.2.0 --document
@@ -488,7 +489,7 @@ imports. The user's target flow:
   zero-arity functions from the project's code or reading JSON files, and
   prints the content digest and file SHA-256. tama_dex is then only a
   dev/test dependency of the producer.
-- **Verify:** `Tama.Dex.Cassette.verify(path, sha256: pin)` treats the file as
+- **Verify:** `TamaDEX.Cassette.verify(path, sha256: pin)` treats the file as
   untrusted. It:
   - checks the size limit (64 MiB) before opening, then reads the file once
     into memory. Every later check reads that snapshot, never the path
@@ -504,7 +505,7 @@ imports. The user's target flow:
   - validates every document against the profile.
 
   It returns the manifest or bounded issues.
-- **Import:** `Tama.Dex.import(index, path, sha256: pin, as: name)` verifies
+- **Import:** `TamaDEX.import(index, path, sha256: pin, as: name)` verifies
   first, then replaces the whole cassette (Decision 3) in one transaction,
   under the manifest name or `as:`.
   - **Copy mode** is used only when the host passed a matching `sha256` pin
@@ -559,7 +560,7 @@ readiness that may lag runtime readiness.
   `result` is what a synchronous import would have returned. A crashed
   background job, which has no caller to re-raise in, sends
   `{:error, :exception}`.
-  - `Tama.Dex.Index.status/1` reports the index's readiness as a whole, and
+  - `TamaDEX.Index.status/1` reports the index's readiness as a whole, and
     emits `[:tama_dex, :index, :status]` on each change, with the `status`
     and the `index` pid in its metadata:
     - `:ready` whenever at least one cassette is committed, even while other
@@ -569,7 +570,7 @@ readiness that may lag runtime readiness.
     - otherwise `{:failed, reason}` if the last attempt failed, with the
       kind of its error (for example `:deadline`);
     - otherwise `:empty`.
-  - `Tama.Dex.cassettes/1` reports each cassette's own status, so a host that
+  - `TamaDEX.cassettes/1` reports each cassette's own status, so a host that
     imports several cassettes can tell when all of them are installed. `:ready`
     from `status/1` means at least one cassette is committed, not all of them.
     A committed cassette is `:ready`, and keeps serving while it is reloaded.
@@ -594,8 +595,10 @@ readiness that may lag runtime readiness.
 
 On 2026-11-12 the user chose an Elixir behaviour for the calling side.
 
-- **`Tama.Dex.Executor`** has one callback, `execute(call, input)`. The
-  `%Tama.Dex.Call{}` carries the cassette, source, operation ID, the verified
+- **`TamaDEX.Executor`** requires `execute(call, input)`. The optional callbacks
+  `execute_batch/2` and `validate_batch/2` follow `add-batch-execute`.
+  The
+  `%TamaDEX.Call{}` carries the cassette, source, operation ID, the verified
   scopes tama-dex checked, the host `context` (the caller, for the MCP
   handler) and the registration `opts`. Passing the checked scopes in the
   call means the executor re-checks exactly what tama-dex saw, and the host
@@ -624,7 +627,7 @@ On 2026-11-12 the user chose an Elixir behaviour for the calling side.
   later change.
 - **A producer emitting a slightly wrong document** makes the load fail
   loudly, with pointers, and leaves the previous version in place. Producers
-  get `Tama.Dex.Profile.validate/1` and fixtures for their tests.
+  get `TamaDEX.Profile.validate/1` and fixtures for their tests.
 - **A tampered or malformed cassette:** a SHA-256 pin is required for copy
   mode. Otherwise the index is rebuilt from documents whose digests were
   verified. A strict check of `sqlite_master` rejects triggers and views, and

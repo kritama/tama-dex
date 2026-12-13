@@ -16,13 +16,13 @@ A document MUST have:
 - only operation paths, and no `webhooks`.
 
 The profile documentation, the published JSON Schema for each version in
-`priv/profile/` and `Tama.Dex.Profile.validate/1` SHALL agree. The validator
+`priv/profile/` and `TamaDEX.Profile.validate/1` SHALL agree. The validator
 SHALL use the declared profile and retain that version in the validated document.
 
 #### Scenario: Valid producer document
 
 - **WHEN** a producer passes a document that follows every profile rule
-- **THEN** `Tama.Dex.Profile.validate/1` returns `{:ok, document}`, holding the source ID, version, digest and normalized operations
+- **THEN** `TamaDEX.Profile.validate/1` returns `{:ok, document}`, holding the source ID, version, digest and normalized operations
 
 #### Scenario: Unknown profile version
 

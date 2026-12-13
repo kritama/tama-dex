@@ -4,13 +4,14 @@
 
 ### Requirement: Tool definitions as data
 
-`Tama.Dex.MCP.search_tool/0` and `execute_tool/0` SHALL return the `search` and
+`TamaDEX.MCP.search_tool/0` and `execute_tool/0` SHALL return the `search` and
 `execute` tool definitions as JSON-safe data, each with a name, title,
 description, JSON Schema 2020-12 input and output schemas, and annotations.
 
 - `search` input SHALL accept `query`, `cassette`, `source`, `tags`, `limit`
   and `include_schemas`. Each search result SHALL name its cassette.
-- `execute` input SHALL require `cassette`, `operation_id` and `input` and
+- The batch form of `execute` SHALL follow `batch-execute` for input and output.
+- Single-call `execute` input SHALL require `cassette`, `operation_id` and `input` and
   accept valid operation IDs from both profiles.
 - Both schemas MUST reject unknown properties.
 - The `search` schema SHALL bound `limit` to 1–20. The handler SHALL also
@@ -30,12 +31,13 @@ description, JSON Schema 2020-12 input and output schemas, and annotations.
 
 ### Requirement: Tool handlers
 
-- `Tama.Dex.MCP.handle_search/3` SHALL take the index, tool arguments and a
+- `TamaDEX.MCP.handle_search/3` SHALL take the index, tool arguments and a
   caller, and return the search response as a JSON-safe map. A caller is any
   map or struct whose `scopes` field holds the verified scope list, such as
   `TamaMCP.Context`. A caller without one SHALL raise an argument error.
-- `Tama.Dex.MCP.handle_execute/4` SHALL also take the host's executor
+- `TamaDEX.MCP.handle_execute/4` SHALL also take the host's executor
   registrations, pass the caller as the call's `context`, and return the
+  batch response for batches. For single calls it SHALL return the
   execute result, the executor's operation error (with `dispatched: true`), or
   an `error` object with a stable kind and the `dispatched` flag.
 - Handlers SHALL use the caller's verified scopes for every operation. A
@@ -59,7 +61,7 @@ description, JSON Schema 2020-12 input and output schemas, and annotations.
 
 #### Scenario: Arguments fail the tool schema
 
-- **WHEN** `handle_execute/4` receives arguments without `cassette` or without `operation_id`
+- **WHEN** `handle_execute/4` receives single-call arguments without `cassette` or without `operation_id`
 - **THEN** it returns an `invalid_arguments` error object, without looking up any operation
 
 #### Scenario: Scoped dotted operation round trip
