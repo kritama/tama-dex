@@ -4,7 +4,7 @@
 
 ### Requirement: Validation before dispatch
 
-`Tama.Dex.execute/5` SHALL take a required cassette name and an
+`TamaDEX.execute/5` SHALL take a required cassette name and an
 `operationId`, and run in the caller's process. It SHALL check, in order:
 
 1. the operation exists in that cassette and is visible to the caller's
@@ -55,7 +55,7 @@ No executor SHALL be called unless every check passes.
 ### Requirement: Single dispatch to host executors
 
 After validation, execute SHALL call the source's executor exactly once,
-through the `Tama.Dex.Executor` behaviour defined by the `executor-contract`
+through the `TamaDEX.Executor` behaviour defined by the `executor-contract`
 capability, as `module.execute(call, input)`.
 
 - tama-dex MUST NOT impose a deadline of its own around the executor.
@@ -117,7 +117,7 @@ Every error tama-dex produces SHALL carry `dispatched`.
   reconciled rather than retried.
 - An executor's own valid `{:error, error}` SHALL be returned as
   `{:error, %{cassette, operation_id, source, operation_error: error}}`, with
-  `error` unchanged. It is distinct from `%Tama.Dex.Error{}`, and always
+  `error` unchanged. It is distinct from `%TamaDEX.Error{}`, and always
   means the operation ran.
 
 #### Scenario: Caller distinguishes run from not run

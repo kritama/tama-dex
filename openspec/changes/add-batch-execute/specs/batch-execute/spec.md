@@ -2,78 +2,111 @@
 
 ## ADDED Requirements
 
+### Requirement: TamaDEX namespace in 0.3.0
+
+The library SHALL move all public Elixir modules from `Tama.Dex` to `TamaDEX` without compatibility modules. It SHALL preserve the Hex and OTP name `:tama_dex`, configuration, existing telemetry, command discovery, cassette and SQLite formats, both operation profiles, search and single-call semantics.
+
+#### Scenario: Existing host upgrades
+
+- **WHEN** a host adopts 0.3.0 and recompiles its adapters under the new namespace
+- **THEN** it can start `TamaDEX.Index`, load an existing cassette and execute a dotted ID through `TamaDEX.MCP` and `TamaDEX.Executor`
+- **AND** `mix tama.dex.cassette` still invokes `Mix.Tasks.Tama.Dex.Cassette`.
+
 ### Requirement: Batch input
 
-The `execute` tool's input schema SHALL accept either the single-call form or a batch with `steps`, 1 to 32 objects of `cassette`, `operation_id` and `input`, and `on_error` of `stop` (default) or `continue`. A batch with more than 32 steps SHALL fail with `batch_too_large` and dispatch nothing.
+The `execute` tool SHALL accept exactly one closed form, the original single call or a batch requiring a nonempty `steps` array of single calls with optional `on_error` of `stop` (default) or `continue`. Each call SHALL require exactly `cassette`, `operation_id` and object `input`. The MCP schema SHALL let well-formed oversize requests reach the handler. The handler and library SHALL enforce 1–32 calls before lookup.
 
 #### Scenario: Single call unchanged
 
-- **WHEN** a host passes the existing single-call arguments
-- **THEN** `execute` behaves exactly as before.
+- **WHEN** the request is a single call without `steps`
+- **THEN** the original single-call result and error contracts apply.
 
 #### Scenario: Oversize batch
 
-- **WHEN** a batch has 33 steps
-- **THEN** the result is a `batch_too_large` error with `dispatched` false.
+- **WHEN** the host validates and handles 33 well-formed steps
+- **THEN** the result is `batch_too_large` with `dispatched: false` and no executor call.
+
+#### Scenario: Malformed request
+
+- **WHEN** the array is empty, a step contains another batch or both input forms are present
+- **THEN** return `invalid_arguments` without dispatch.
 
 ### Requirement: Validation before dispatch
 
-`Tama.Dex.execute_batch/4` SHALL check the caller's scopes, the confirmation field and the input schema of every step before dispatching any step. Any failure SHALL return `batch_refused` with the failing step's index and kind, with `dispatched` false. Steps whose operations belong to more than one source SHALL fail with `mixed_sources`.
+`TamaDEX.execute_batch/4` SHALL preflight every step before dispatch using the same visibility, scopes, confirmation, registration and schema rules as `execute/5`. The first step refusal SHALL return `batch_refused` with one-based step and safe kind. Different verified routing sources SHALL produce `mixed_sources`. A source or operation ineligible for batching SHALL produce `not_batchable`. All refusals SHALL have `dispatched: false`.
 
-#### Scenario: Missing scope in one step
+#### Scenario: Missing scope
 
-- **WHEN** the caller lacks the scope for step 2 of 3
-- **THEN** the result is `batch_refused` naming step 2
-- **AND** no executor is called.
+- **WHEN** step 2 of 3 lacks authorization
+- **THEN** report step 2 using the single-call visibility rules and invoke no executor.
 
-#### Scenario: Mixed sources
+#### Scenario: Same host with different routing sources
 
-- **WHEN** steps name operations from two sources
-- **THEN** the result is `mixed_sources` and no executor is called.
+- **WHEN** steps resolve to `exos` and `exos_skills`
+- **THEN** fail with `mixed_sources` before forwarding and never split the request.
 
-### Requirement: Batch executor callback
+#### Scenario: Multiple cassettes on one source
 
-When the source's executor exports `execute_batch/2`, tama-dex SHALL call it exactly once with every validated call in order and the `on_error` mode, and SHALL validate each returned result or error against the operation's schemas. Steps for which the executor returns no entry, or for which it raises or exits, SHALL be `unknown`.
+- **WHEN** two authorized skill cassettes resolve to `exos_skills` and a compatible target and provider
+- **THEN** their different cassette names alone do not prevent batching.
 
-#### Scenario: Remote batch
+### Requirement: Batch callback and response identity
 
-- **WHEN** a host's ExOS executor implements `execute_batch/2`
-- **THEN** it is called once for a five-step batch, and `execute/2` is not called.
+Dex SHALL invoke an available `TamaDEX.Executor.execute_batch/2` exactly once with ordered validated call/input pairs and mode. It SHALL accept only the tagged approval, refusal, pending and outcomes forms defined in the design. `TamaDEX.MCP.handle_execute/4` SHALL validate and emit mutually exclusive response shapes, preserving verified execution identity when available. It SHALL NOT replay, split or fall back after submission.
+
+#### Scenario: Approval precedes all dispatch
+
+- **WHEN** the adapter returns a verified approval pause
+- **THEN** return `approval_required` containing `execution_id`, `plan_id`, `plan_digest` and `step_id` with `dispatched: false` and no outcomes.
+
+#### Scenario: Accepted work exceeds the wait
+
+- **WHEN** the remote adapter reports pending work with an execution ID
+- **THEN** return `pending` with that ID and `dispatched: true` for host status recovery.
+
+#### Scenario: Admission refused remotely
+
+- **WHEN** the host verifies a definitive pre-dispatch refusal
+- **THEN** return its bounded `error` with `dispatched: false` and no invented receipts.
+
+### Requirement: Indexed outcomes without replay
+
+The output SHALL contain an ordered entry per requested step with original cassette, operation ID and source. `ok` SHALL carry a validated `result`, `failed` a validated `operation_error`, `unknown` a bounded `error` and `not_run` no payload. Report `dispatched: true` if any step ran or may have run. Dex SHALL preserve independently verified receipts by one-based index. Missing, duplicated, invalid or ambiguous results SHALL be `unknown`. Only proof of non-dispatch SHALL permit `not_run`.
 
 #### Scenario: Short reply
 
-- **WHEN** a batch executor returns three entries for five steps
-- **THEN** steps 4 and 5 are `unknown`.
+- **WHEN** only receipts 1–3 are available for five submitted steps
+- **THEN** preserve those receipts and mark both 4 and 5 `unknown`.
+
+#### Scenario: Lost reply
+
+- **WHEN** the entire callback reply is lost or invalid after submission
+- **THEN** mark all steps `unknown` with batch `dispatched: true` and never retry.
+
+#### Scenario: Ambiguous index
+
+- **WHEN** a three-step reply contains two receipts for 1 and one each for 3 and 4
+- **THEN** report 1 and 2 as `unknown`, validate 3 independently and ignore 4.
 
 ### Requirement: Sequential fallback
 
-When the executor does not export `execute_batch/2`, tama-dex SHALL call `execute/2` for each step in order. With `on_error: stop`, steps after the first `failed` step SHALL be `not_run`. A step whose executor raises or exits SHALL be `unknown`, and every later step SHALL be `not_run`.
+Only a host-designated local executor without the callback SHALL be eligible for sequential fallback through `execute/2`. Dex SHALL stop on a validated operation failure under `stop` and proceed under `continue`. An invalid response, exception, exit or throw SHALL halt dispatch in either mode.
 
-#### Scenario: Stop on failure
+#### Scenario: Uncertain local outcome
 
-- **WHEN** step 2 returns the operation's own error with `on_error: stop`
-- **THEN** the outcomes are `ok`, `failed`, `not_run`.
+- **WHEN** local step 2 returns an invalid result under `continue`
+- **THEN** step 2 is `unknown` and the untouched suffix is `not_run`.
 
-#### Scenario: Executor crash
+#### Scenario: Unsupported remote executor
 
-- **WHEN** the executor raises during step 2 with `on_error: continue`
-- **THEN** step 2 is `unknown` and step 3 is `not_run`.
-
-### Requirement: Step outcomes without replay
-
-The batch output SHALL report each step's cassette, operation ID, source and status (`ok`, `failed`, `unknown` or `not_run`) with its result, operation error or tama-dex error, and SHALL report `dispatched` true when any step was dispatched. tama-dex SHALL NOT retry any step.
-
-#### Scenario: Unknown step
-
-- **WHEN** a step's outcome is lost after dispatch
-- **THEN** it is reported `unknown`
-- **AND** tama-dex does not call the executor for it again.
+- **WHEN** a remote executor lacks the batch callback
+- **THEN** refuse with `not_batchable` without invoking `execute/2`.
 
 ### Requirement: Bounded batch telemetry
 
-tama-dex SHALL emit a `[:tama_dex, :execute_batch]` span with the source, step count and count per status, and SHALL NOT store, log or emit step inputs, results or errors.
+Dex SHALL emit a `[:tama_dex, :execute_batch]` span with only the verified source when known, bounded step count and counts by status. It SHALL NOT store, log or emit inputs, results, errors, approval or execution identifiers in diagnostics.
 
 #### Scenario: Telemetry content
 
-- **WHEN** a batch completes
-- **THEN** the span metadata contains counts only.
+- **WHEN** a batch completes with mixed outcomes
+- **THEN** metadata contains only the source and counts.

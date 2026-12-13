@@ -25,9 +25,9 @@ format. Macus has already rewritten its MCP spec around `search`/`execute`
     schema, a `200` result schema and an optional `default` error schema.
   - `x-tama-*` extensions carry the source ID, required scopes, the
     destructive flag, any confirmation rule and informational bounds.
-  - A pure `Tama.Dex.Profile.validate/1` checks documents, backed by a published
+  - A pure `TamaDEX.Profile.validate/1` checks documents, backed by a published
     JSON Schema. Producers can use it in their tests.
-- **SQLite index:** `Tama.Dex.Index` is a process the host starts under its own
+- **SQLite index:** `TamaDEX.Index` is a process the host starts under its own
   supervisor, with an explicit path or an in-memory database.
   - One index holds every cassette, and each cassette is a namespace.
     Operations are addressed by cassette and operation ID, which need only be
@@ -86,7 +86,7 @@ format. Macus has already rewritten its MCP spec around `search`/`execute`
   loading.
 - `operation-search`: scope-filtered full-text search.
 - `operation-execute`: validated, single dispatch to host executors.
-- `executor-contract`: the `Tama.Dex.Executor` behaviour and `Tama.Dex.Call`
+- `executor-contract`: the `TamaDEX.Executor` behaviour and `TamaDEX.Call`
   that host adapters implement.
 - `mcp-tools`: the `search`/`execute` tool definitions and handlers for host
   MCP servers.

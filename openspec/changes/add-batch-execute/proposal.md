@@ -2,29 +2,27 @@
 
 ## Why
 
-Hosts expose only `search` and `execute`, so an agent that needs several operations calls `execute` once per operation. Each call costs the agent a model turn, and for remote sources a network round trip, while the operations themselves are often quick. Hosts such as Macus, and the ExOS gateways behind it, can run a batch in one request if tama-dex hands it to them whole.
+Hosts expose two tools, `search` and `execute`. A remote round trip per operation makes a short sequence expensive and prevents one decision over the whole plan. Hosts changing their executor integrations also need a stable Elixir namespace alongside the Tama application. Make both changes in one pre-1.0 migration.
 
 ## What Changes
 
-- The `execute` tool's input accepts either the current single call or a batch: `steps`, 1 to 32 calls of `{cassette, operation_id, input}`, and `on_error` of `stop` (default) or `continue`.
-- `Tama.Dex.execute_batch/4` checks scopes, confirmation fields and input schemas of every step before dispatching any. A refusal of any step refuses the batch with nothing dispatched. Steps from more than one source are refused with `mixed_sources`.
-- `Tama.Dex.Executor` gains an optional `execute_batch/2` callback, called once with every validated step. When an executor does not export it, tama-dex calls `execute/2` for each step in order, honouring `on_error`.
-- The output reports each step as `ok`, `failed`, `not_run` or `unknown`, with its result or error. Nothing is retried.
-- `Tama.Dex.MCP.handle_execute/4` accepts both forms.
-- The `tama-operations/1` profile does not change. Operation documents are untouched; the tool shape belongs to tama-dex.
+- **BREAKING** Rename the public `Tama.Dex` namespace to `TamaDEX` in 0.3.0, including structs and behaviours. Remove the old module names. Keep the Hex package and OTP application `:tama_dex`, the command `mix tama.dex.cassette` and existing data formats.
+- Add `TamaDEX.execute_batch/4` and a second input form for `TamaDEX.MCP.handle_execute/4`. Preflight 1–32 ordered calls to one source before any dispatch.
+- Add optional `TamaDEX.Executor.execute_batch/2`. A remote host receives a single batch. Eligible local executors can run sequentially.
+- Distinguish refusal, approval, pending work and indexed outcomes. Preserve uncertainty and never retry. Emit a bounded batch span.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `batch-execute`: the batch input and output of `execute`, validation before dispatch, the executor callback and fallback, and step outcomes.
+- `batch-execute` defines the 0.3.0 host migration, batch validation, executor callback, response and recovery rules.
 
 ### Modified Capabilities
 
-None. The single-call form of `execute` is unchanged.
+- Update the active foundation and dotted-ID contracts to use the target namespace. Extend the executor and MCP contracts while preserving single-call semantics.
 
 ## Impact
 
-- **Hosts:** Macus (`add-batch-execute`, upmaru/macus#87) and the ExOS agent gateway (upmaru/exos#13) accept batches. Hosts that don't register a batch-capable executor still get ordered batches through the fallback.
-- **Executors:** unchanged unless they opt in to `execute_batch/2`.
-- **Telemetry:** a new `[:tama_dex, :execute_batch]` span with bounded metadata.
+[Macus #87](https://github.com/upmaru/macus/pull/87) and [ExOS #13](https://github.com/upmaru/exos/pull/13) migrate their wrappers and remote adapters together with the dependency bump. Guard the Opsmaru Incus development and test dependency before release. Both operation profiles, cassette files, SQLite storage and the two MCP tool names stay compatible.
+
+This PR specifies the work. Implementation, version changes and a separately authorized release follow.
