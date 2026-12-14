@@ -203,6 +203,9 @@ together. An uncertain local result halts either mode.
 - Terminal outcomes report one-based indices in request order. Each step
   is `ok`, `failed`, `unknown` or `not_run`. Missing or ambiguous receipts
   are unknown. Only explicit evidence establishes that a step never ran.
+  When invalid output includes bounded `x-tama-identity` values, the step
+  stays unknown and its error carries those values in `details.identity`
+  for reconciliation. The Elixir outcome is then `{:unknown, error}`.
 
 Never resubmit a pending or uncertain batch.
 

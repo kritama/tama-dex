@@ -386,6 +386,93 @@ defmodule TamaDEX.BatchTest do
              end)
   end
 
+  describe "recovery from invalid output" do
+    setup %{index: index} do
+      doc =
+        put_in(
+          catalogue("exos"),
+          ["paths", "/operations/fixture.read", "post", "x-tama-identity"],
+          ["value", "reason"]
+        )
+
+      {:ok, _} = TamaDEX.load(index, doc, cassette: "demo")
+      :ok
+    end
+
+    test "local validation keeps only declared, bounded identity and halts in both modes", %{
+      index: index
+    } do
+      ref = attach_local([[:tama_dex, :execute_batch, :stop]])
+      identity = %{"value" => "recovery-id"}
+
+      invalid =
+        Map.merge(identity, %{"reason" => String.duplicate("x", 257), "private" => "secret"})
+
+      for mode <- [:stop, :continue] do
+        executors = local(fn -> :ok end, fn _ -> {:ok, invalid} end)
+
+        assert {:outcomes, nil,
+                [
+                  {1, {:unknown, %Error{kind: :invalid_output, dispatched: true} = error}},
+                  {2, :not_run},
+                  {3, :not_run}
+                ]} =
+                 run_batch(index, steps(), executors, mode)
+
+        assert error.details == %{identity: identity}
+        assert_received {:validation, [first | _], ^mode}
+        assert_received {:execute, ^first}
+        no_dispatch()
+        assert_received {_, ^ref, _, %{unknown: 1, not_run: 2} = metadata}
+        refute inspect(metadata) =~ "recovery-id"
+      end
+    end
+
+    test "MCP keeps invalid operation error identity without exposing other fields", %{
+      index: index
+    } do
+      invalid =
+        {:error, %{"reason" => 42, "value" => %{"nested" => "secret"}, "private" => "secret"}}
+
+      for executors <- [
+            local(fn -> :ok end, fn _ -> invalid end),
+            remote({:outcomes, "ex", [{1, invalid}]})
+          ] do
+        output = handle(index, %{"steps" => [step()]}, executors)
+
+        assert %{"dispatched" => true, "steps" => [%{"status" => "unknown", "error" => error}]} =
+                 output
+
+        assert error["kind"] == "invalid_output"
+        assert error["dispatched"]
+        assert error["details"] == %{"identity" => %{"reason" => 42}}
+        refute inspect(output) =~ "secret"
+        path = ["steps", Access.at(0), "error", "details"]
+        refute valid?("outputSchema", put_in(output, path ++ ["extra"], true))
+
+        for bad <- [
+              %{},
+              %{"key" => []},
+              %{"key" => String.duplicate("x", 257)},
+              Map.new(1..9, &{to_string(&1), 1})
+            ] do
+          refute valid?("outputSchema", put_in(output, path ++ ["identity"], bad))
+        end
+      end
+    end
+
+    test "ambiguous receipts and adapter-supplied errors cannot inject recovery details", %{
+      index: index
+    } do
+      invalid = {:ok, %{"value" => "unverified-id"}}
+      forged = Error.new(:invalid_output, "secret", %{identity: %{"value" => "unverified-id"}})
+      entries = [{1, invalid}, {1, @success}, {2, {:unknown, forged}}, {3, @success}]
+
+      assert {:outcomes, "ex", [{1, :unknown}, {2, :unknown}, {3, @success}]} =
+               run_batch(index, steps(), remote({:outcomes, "ex", entries}))
+    end
+  end
+
   describe "one batch submission" do
     test "takes precedence over local validation and passes the ordered calls", %{index: index} do
       executors = remote({:pending, "ex_42"})
@@ -491,6 +578,8 @@ defmodule TamaDEX.BatchTest do
             {:approval_required, %{approval | "plan_digest" => "sha256:bad"}},
             {:approval_required, %{approval | "plan_id" => ""}},
             {:refused, Error.new(:dispatch_failed, "secret")},
+            {:refused, Error.new(:batch_refused, "secret", %{kind: :dispatch_failed})},
+            {:refused, Error.new(:batch_refused, "secret", %{kind: "invalid_output"})},
             {:refused, Error.new(:batch_refused, "secret", %{step: 4})},
             {:refused, Error.new(:batch_refused, "secret", %{body: "secret"})},
             {:refused, :not_permitted},
@@ -510,6 +599,8 @@ defmodule TamaDEX.BatchTest do
       for {size, entries, statuses} <- [
             {5, [{3, @success}, {1, @success}, {2, @success}], ~w(ok ok ok unknown unknown)},
             {3, [{1, @success}, {1, :not_run}, {3, @failure}, {4, @success}],
+             ~w(unknown unknown failed)},
+            {3, [{1, :not_run}, {1, :bad, :extra}, {2}, {2, @success}, {3, @failure}],
              ~w(unknown unknown failed)},
             {3, [{2, @success}, {0, @success}, {1, :not_run}, {3, :bad}], ~w(not_run ok unknown)},
             {3, [{1, {:ok, %{}}}, {2, @failure}, {3, :not_run}], ~w(unknown failed not_run)},

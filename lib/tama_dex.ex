@@ -430,6 +430,8 @@ defmodule TamaDEX do
     end)
   end
 
+  @type batch_entry :: TamaDEX.Executor.entry() | {pos_integer(), {:unknown, TamaDEX.Error.t()}}
+
   @doc """
   Checks 1–32 ordered calls to a single routing source before dispatch.
 
@@ -439,12 +441,15 @@ defmodule TamaDEX do
 
   Returns `{:refused, error}`, `{:approval_required, approval}`,
   `{:pending, execution_id}` or `{:outcomes, execution_id, entries}`.
-  Entries are one-based index/outcome pairs in request order. A local batch
+  Entries are one-based index/outcome pairs in request order. When invalid
+  output contains safe declared identity values, the outcome is
+  `{:unknown, error}` with those values in `error.details.identity`.
+  Other uncertain outcomes are `:unknown`. A local batch
   has no execution ID. Recover pending or unknown work through the host
   using the original identity. Never resubmit the batch.
   """
   @spec execute_batch(Index.t(), [map()], TamaDEX.Executor.mode(), keyword()) ::
-          TamaDEX.Executor.batch_result()
+          TamaDEX.Executor.batch_result(batch_entry())
   def execute_batch(index, steps, on_error, opts) do
     mode = if on_error in [:stop, :continue], do: Atom.to_string(on_error)
     request = %{"steps" => steps, "on_error" => mode}

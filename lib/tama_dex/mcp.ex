@@ -481,6 +481,7 @@ defmodule TamaDEX.MCP do
 
   defp payload({:ok, result}), do: %{"result" => result}
   defp payload({:error, error}), do: %{"operation_error" => error}
+  defp payload({:unknown, %Error{} = error}), do: execute_response({:error, error})
   defp payload(:not_run), do: %{}
 
   defp payload(:unknown) do

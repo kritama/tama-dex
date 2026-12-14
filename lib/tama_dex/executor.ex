@@ -57,11 +57,12 @@ defmodule TamaDEX.Executor do
   @type mode :: :stop | :continue
   @type pair :: {Call.t(), map()}
   @type entry :: {pos_integer(), {:ok, map()} | {:error, map()} | :unknown | :not_run}
-  @type batch_result ::
+  @type batch_result :: batch_result(entry())
+  @type batch_result(step) ::
           {:approval_required, map()}
           | {:refused, Error.t()}
           | {:pending, String.t()}
-          | {:outcomes, String.t() | nil, [entry()]}
+          | {:outcomes, String.t() | nil, [step]}
 
   @doc """
   Checks eligibility, common target and compatible provider, then submits

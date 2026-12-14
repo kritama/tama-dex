@@ -73,6 +73,17 @@ Dex SHALL invoke an available `TamaDEX.Executor.execute_batch/2` exactly once wi
 
 The output SHALL contain an ordered entry per requested step with original cassette, operation ID and source. `ok` SHALL carry a validated `result`, `failed` a validated `operation_error`, `unknown` a bounded `error` and `not_run` no payload. Report `dispatched: true` if any step ran or may have run. Dex SHALL preserve independently verified receipts by one-based index. Missing, duplicated, invalid or ambiguous results SHALL be `unknown`. Only proof of non-dispatch SHALL permit `not_run`.
 
+#### Scenario: Recovery from invalid output
+
+- **WHEN** an unambiguous step result fails validation and has safe declared identity values
+- **THEN** report `unknown` with an `invalid_output` error carrying only those bounded values in `details.identity`
+- **AND** a local executor stops even under `continue`, without exposing those values in diagnostics.
+
+#### Scenario: Contradictory refusal
+
+- **WHEN** a refusal names a post-dispatch error such as `dispatch_failed` or `invalid_output` as its cause
+- **THEN** report all steps as `unknown` and never retry.
+
 #### Scenario: Short reply
 
 - **WHEN** only receipts 1–3 are available for five submitted steps
@@ -87,6 +98,7 @@ The output SHALL contain an ordered entry per requested step with original casse
 
 - **WHEN** a three-step reply contains two receipts for 1 and one each for 3 and 4
 - **THEN** report 1 and 2 as `unknown`, validate 3 independently and ignore 4.
+- **AND** a malformed receipt tuple that names an index still makes a second receipt for that index ambiguous.
 
 ### Requirement: Sequential fallback
 

@@ -76,6 +76,9 @@ defmodule TamaDEX.Batch.Reply do
   defp valid_reason?(reason) when reason in [nil, true, false], do: false
   defp valid_reason?(reason) when is_atom(reason), do: valid_reason?(Atom.to_string(reason))
 
+  # These causes imply possible dispatch, even inside a refusal envelope.
+  defp valid_reason?(reason) when reason in ["dispatch_failed", "invalid_output"], do: false
+
   defp valid_reason?(reason) when is_binary(reason),
     do: Regex.match?(~r/\A[a-z][a-z0-9_]{0,63}\z/, reason)
 
@@ -85,6 +88,13 @@ defmodule TamaDEX.Batch.Reply do
   defp collect([{position, receipt} | rest], size, acc)
        when is_integer(position) and position >= 1 and position <= size do
     collect(rest, size, Map.update(acc, position, receipt, fn _ -> :unknown end))
+  end
+
+  # A malformed tuple can still contradict another receipt for the same index.
+  defp collect([entry | rest], size, acc) when is_tuple(entry) and tuple_size(entry) > 0 do
+    position = elem(entry, 0)
+    acc = if valid_step?(position, size), do: Map.put(acc, position, :unknown), else: acc
+    collect(rest, size, acc)
   end
 
   defp collect([_ | rest], size, acc), do: collect(rest, size, acc)
@@ -106,10 +116,16 @@ defmodule TamaDEX.Batch.Reply do
   end
 
   defp outcome({:ok, %{result: result}}), do: {:ok, result}
+
+  defp outcome({:error, %Error{kind: :invalid_output, details: %{identity: identity}} = error})
+       when map_size(identity) > 0,
+       do: {:unknown, error}
+
   defp outcome({:error, %Error{}}), do: :unknown
   defp outcome({:error, %{operation_error: error}}), do: {:error, error}
 
   def status({:ok, _}), do: :ok
   def status({:error, _}), do: :failed
+  def status({:unknown, _}), do: :unknown
   def status(status) when status in [:unknown, :not_run], do: status
 end

@@ -98,18 +98,40 @@ defmodule TamaDEX.ExecuteSchema do
     })
   end
 
-  defp step_output(fields) do
-    unknown =
-      closed(%{
-        "kind" => %{"const" => "dispatch_failed"},
-        "message" => %{"type" => "string", "maxLength" => 256},
-        "dispatched" => %{"const" => true}
-      })
+  defp unknown_error do
+    common = %{
+      "message" => %{"type" => "string", "maxLength" => 256},
+      "dispatched" => %{"const" => true}
+    }
 
+    identity = %{
+      "type" => "object",
+      "minProperties" => 1,
+      "maxProperties" => 8,
+      "additionalProperties" => %{
+        "type" => ["string", "integer", "boolean"],
+        "maxLength" => 256
+      }
+    }
+
+    %{
+      "oneOf" => [
+        closed(Map.put(common, "kind", %{"const" => "dispatch_failed"})),
+        closed(
+          Map.merge(common, %{
+            "kind" => %{"const" => "invalid_output"},
+            "details" => closed(%{"identity" => identity})
+          })
+        )
+      ]
+    }
+  end
+
+  defp step_output(fields) do
     variants = [
       {"ok", %{"result" => %{"type" => "object"}}},
       {"failed", %{"operation_error" => %{"type" => "object"}}},
-      {"unknown", %{"error" => unknown}},
+      {"unknown", %{"error" => unknown_error()}},
       {"not_run", %{}}
     ]
 

@@ -105,7 +105,8 @@ defmodule TamaDEX.Batch do
 
         {step, position}, false ->
           outcome = Reply.checked_outcome(fn -> Execute.dispatch(index, step) end)
-          halt = outcome == :unknown or (mode == :stop and match?({:error, _}, outcome))
+          status = Reply.status(outcome)
+          halt = status == :unknown or (mode == :stop and status == :failed)
           {{position, outcome}, halt}
       end)
 
