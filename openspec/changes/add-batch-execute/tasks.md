@@ -3,7 +3,7 @@
 ## 1. Migrate the Elixir API
 
 - [x] 1.1 In a dedicated commit rename the full library and test trees to `TamaDEX`, including `MixProject`, `Index`, `Profile`, `MCP`, `Cassette`, `Executor`, `Call` and `Error`. Update paths, aliases, structs, behaviours, named `@impl`, types, child specs, coverage patterns and Dialyzer configuration. Clean-build and check the old API is absent.
-- [ ] 1.2 Update README, docs, doctests, test fixtures, examples, project instructions and changelog with the breaking migration. Keep historical release records and the Mix task namespace. Test the command, both profile versions, existing cassettes, index reopening, search and single execution in a fresh host.
+- [x] 1.2 Update README, docs, doctests, test fixtures, examples, project instructions and changelog with the breaking migration. Keep historical release records and the Mix task namespace. Test the command, both profile versions, existing cassettes, index reopening, search and single execution in a fresh host.
 
 ## 2. Batch execution
 
