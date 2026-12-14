@@ -16,6 +16,6 @@
 
 ## 3. Release and adoption
 
-- [ ] 3.1 Before publishing, verify Opsmaru Incus has constrained its dev/test dependency below 0.3.0. Test clean dependency resolution and its adapter suite.
-- [ ] 3.2 Run `mise run check`, Dialyzer and `mix docs`. Test a clean package consumer. Prepare the 0.3.0 version and migration notes through the normal separately authorized release process.
+- [ ] 3.1 Immediately after publication, verify Opsmaru Incus has upgraded its dev/test dependency to `~> 0.3.0`, migrated its adapters and updated its lockfile. Test clean dependency resolution and its adapter suite.
+- [x] 3.2 Run `mise run check`, Dialyzer and `mix docs`. Test a clean package consumer. Prepare the 0.3.0 version and migration notes through the normal separately authorized release process.
 - [ ] 3.3 After publication verify coordinated `~> 0.3.0` upgrades in Opsmaru Incus, Macus and ExOS, including lockfiles, adapters, compiled MCP wrappers and single-call regression tests. Verify remote capability gating before enabling batches.

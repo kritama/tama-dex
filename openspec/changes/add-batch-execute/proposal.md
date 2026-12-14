@@ -23,6 +23,6 @@ Hosts expose two tools, `search` and `execute`. A remote round trip per operatio
 
 ## Impact
 
-[Macus #87](https://github.com/upmaru/macus/pull/87) and [ExOS #13](https://github.com/upmaru/exos/pull/13) migrate their wrappers and remote adapters together with the dependency bump. Guard the Opsmaru Incus development and test dependency before release. Both operation profiles, cassette files, SQLite storage and the two MCP tool names stay compatible.
+[Macus #87](https://github.com/upmaru/macus/pull/87) and [ExOS #13](https://github.com/upmaru/exos/pull/13) migrate their wrappers and remote adapters together with the dependency bump. Migrate the Opsmaru Incus development and test dependency immediately after publication. Both operation profiles, cassette files, SQLite storage and the two MCP tool names stay compatible.
 
 This PR specifies the work. Implementation, version changes and a separately authorized release follow.

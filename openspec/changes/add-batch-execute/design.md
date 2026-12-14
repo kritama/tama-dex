@@ -83,4 +83,4 @@ The `[:tama_dex, :execute_batch]` span includes only a verified source when know
 
 ## Migration and risks
 
-The Opsmaru Incus development/test requirement `~> 0.1` permits 0.3.0. Before publication constrain its old adapters to a tested compatible range below 0.3.0 and verify a clean resolution. Existing Macus `~> 0.1.0` and ExOS `~> 0.2.0` requirements already exclude the breaking release. After an authorized 0.3.0 release, migrate each consumer's modules, lockfile and requirement to `~> 0.3.0` together. Keep older consumers pinned until migrated. Qualify remote support before enabling batching.
+The Opsmaru Incus development/test requirement `~> 0.1` permits 0.3.0. Migrate its adapters, lockfile and dependency to `~> 0.3.0` immediately after publication. Until then, a fresh resolution can select 0.3.0 while the adapters still reference `Tama.Dex`. Existing Macus `~> 0.1.0` and ExOS `~> 0.2.0` requirements already exclude the breaking release. Migrate each consumer's modules, lockfile and requirement together. Qualify remote support before enabling batching.

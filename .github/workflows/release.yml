@@ -1,13 +1,15 @@
 name: Release
 
-# Publishes to Hex from main only, after a release branch is finished into
-# main. Merging to main is the release authorization.
-
 on:
   push:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      recover_tag:
+        description: Existing release tag to publish from (for example, v0.2.0)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -18,160 +20,204 @@ concurrency:
 
 jobs:
   release:
-    name: Verify, tag, and publish release
+    name: Verify and publish release
     if: github.repository == 'kritama/tama-dex' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment: hex
+    environment: release
     permissions:
       contents: write
-    outputs:
-      published: ${{ steps.tag.outputs.published }}
+      id-token: write
+    defaults:
+      run:
+        working-directory: release-source
     steps:
-      - name: Checkout
+      - name: Check out release workflow
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select release source
+        id: source
+        working-directory: .
+        env:
+          RECOVER_TAG: ${{ inputs.recover_tag }}
+        shell: bash
+        run: |
+          source_sha="${GITHUB_SHA}"
+          if [[ -n "${RECOVER_TAG}" ]]; then
+            if [[ "${GITHUB_EVENT_NAME}" != workflow_dispatch || ! "${RECOVER_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]; then
+              echo "::error::Recovery requires a manual run with an existing release tag such as v0.2.0."
+              exit 1
+            fi
+            source_sha="$(git rev-parse --verify "refs/tags/${RECOVER_TAG}^{commit}")"
+            if ! git merge-base --is-ancestor "${source_sha}" "${GITHUB_SHA}"; then
+              echo "::error::${RECOVER_TAG} does not identify a commit on main."
+              exit 1
+            fi
+          fi
+          echo "sha=${source_sha}" >> "${GITHUB_OUTPUT}"
+          echo "Release source: ${source_sha}"
+
+      - name: Check out release source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          path: release-source
+          persist-credentials: false
 
       - name: Set up BEAM
         uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
-          version-file: mise.toml
+          version-file: release-source/mise.toml
           version-type: strict
+          install-hex: false
 
-      - name: Install dependencies
-        run: mix deps.get
+      - name: Install Hex with Workload Identity support
+        run: mix local.hex 2.7.0 --force
 
-      - name: Audit Hex dependencies
-        run: mix hex.audit
-
-      - name: Run package checks
-        run: mix precommit
-
-      - name: Build Dialyzer PLT
-        run: mix dialyzer --plt
-
-      - name: Run Dialyzer
-        run: mix dialyzer --no-check
-
-      - name: Build documentation
-        run: mix docs
-
-      - name: Build Hex package
-        run: mix hex.build
-
-      - name: Tag release
-        id: tag
+      - name: Determine release version
+        id: version
         env:
-          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
+          RECOVER_TAG: ${{ inputs.recover_tag }}
         shell: bash
         run: |
-          version="$(mix run --no-compile --no-start -e 'IO.write(Mix.Project.config()[:version])')"
+          version="$(mix run --no-compile --no-deps-check --no-start -e 'IO.write(Mix.Project.config()[:version])')"
           tag="v${version}"
-
           if [[ "${version}" == *-dev ]]; then
-            echo "::error::${version} is a development version. Set the release version on the release branch before merging to main."
+            echo "::error::Set the release version before merging to main."
             exit 1
           fi
-
-          # An existing tag is not proof that the release finished: publishing
-          # or the GitHub release may have failed after the tag was pushed. A
-          # tag at this commit resumes the steps still missing. A tag at
-          # another commit means this push is not a release.
-          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null; then
-            git fetch --quiet --depth=1 origin "refs/tags/${tag}:refs/tags/${tag}"
-
-            if [[ "$(git rev-list -n 1 "${tag}")" != "$(git rev-parse HEAD)" ]]; then
-              echo "Tag ${tag} is at another commit; not a release push."
-              echo "published=false" >> "${GITHUB_OUTPUT}"
-              exit 0
-            fi
-
-            echo "Tag ${tag} is at this commit; resuming any release steps still missing."
-          fi
-
-          if ! grep -qE "^## \[.*${version}\]" CHANGELOG.md; then
-            echo "::error::CHANGELOG.md has no ${version} section. Finalize the release branch changelog before merging to main."
+          if [[ -n "${RECOVER_TAG}" && "${tag}" != "${RECOVER_TAG}" ]]; then
+            echo "::error::${RECOVER_TAG} contains version ${version}."
             exit 1
           fi
-
-          if [[ -z "${HEX_API_KEY}" ]]; then
-            echo "::error::HEX_API_KEY is not configured in the hex environment"
+          if [[ -z "${RECOVER_TAG}" ]] && git -C "${GITHUB_WORKSPACE}" show-ref --verify --quiet "refs/tags/${tag}"; then
+            echo "Tag ${tag} already exists. Use recover_tag to resume an unfinished release."
+            exit 0
+          fi
+          if ! grep -qF "## [${version}]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no ${version} section."
             exit 1
           fi
-
-          if ! git rev-parse --quiet --verify "refs/tags/${tag}" >/dev/null; then
-            git tag "${tag}"
-            git push origin "${tag}"
-          fi
-
           {
-            echo "published=true"
             echo "version=${version}"
             echo "tag=${tag}"
           } >> "${GITHUB_OUTPUT}"
 
+      - name: Install dependencies
+        if: steps.version.outputs.tag != ''
+        run: mix deps.get
+
+      - name: Audit Hex dependencies
+        if: steps.version.outputs.tag != ''
+        run: mix hex.audit
+
+      - name: Run package checks
+        if: steps.version.outputs.tag != ''
+        run: mix precommit
+
+      - name: Build Dialyzer PLT
+        if: steps.version.outputs.tag != ''
+        run: mix dialyzer --plt
+
+      - name: Run Dialyzer
+        if: steps.version.outputs.tag != ''
+        run: mix dialyzer --no-check
+
+      - name: Build documentation
+        if: steps.version.outputs.tag != ''
+        run: mix docs
+
+      - name: Build Hex package
+        if: steps.version.outputs.tag != ''
+        id: package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          mix hex.build
+          checksum="$(sha256sum "tama_dex-${VERSION}.tar" | cut -d ' ' -f 1)"
+          echo "checksum=${checksum}" >> "${GITHUB_OUTPUT}"
+
       - name: Check for the Hex release
         id: hex
-        if: steps.tag.outputs.published == 'true'
+        if: steps.version.outputs.tag != ''
+        working-directory: .
         env:
-          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
-          VERSION: ${{ steps.tag.outputs.version }}
-        shell: bash
-        # The package and its documentation are uploaded separately. Each is
-        # live, approved but not served yet, staged for an owner's approval,
-        # or missing, and only a missing one is uploaded, so a rerun never
-        # uploads twice.
-        run: .github/scripts/hex-release-state.sh "${VERSION}" >> "${GITHUB_OUTPUT}"
+          VERSION: ${{ steps.version.outputs.version }}
+          CHECKSUM: ${{ steps.package.outputs.checksum }}
+        run: .github/scripts/hex-release-state.sh "${VERSION}" "${CHECKSUM}" >> "${GITHUB_OUTPUT}"
 
       - name: Publish package
-        if: steps.tag.outputs.published == 'true' && steps.hex.outputs.package == 'missing'
-        env:
-          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
+        if: steps.hex.outputs.package == 'missing'
         run: mix hex.publish package --yes
 
       - name: Publish documentation
-        if: steps.tag.outputs.published == 'true' && steps.hex.outputs.docs == 'missing'
-        env:
-          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
+        if: steps.hex.outputs.docs == 'missing'
         run: mix hex.publish docs --yes
 
-      # Hex holds releases published with an API key until an owner approves
-      # them. The GitHub release waits until both are live. Approve the staged
-      # release, then rerun this workflow to finish.
       - name: Check the Hex release is live
-        if: steps.tag.outputs.published == 'true'
+        if: steps.version.outputs.tag != ''
+        working-directory: .
         env:
-          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
-          VERSION: ${{ steps.tag.outputs.version }}
+          VERSION: ${{ steps.version.outputs.version }}
+          CHECKSUM: ${{ steps.package.outputs.checksum }}
         shell: bash
         run: |
-          state="$(.github/scripts/hex-release-state.sh "${VERSION}")"
+          state="$(.github/scripts/hex-release-state.sh "${VERSION}" "${CHECKSUM}")"
           echo "${state}"
           package="$(sed -n 's/^package=//p' <<< "${state}")"
           docs="$(sed -n 's/^docs=//p' <<< "${state}")"
           approval_url="$(sed -n 's/^approval_url=//p' <<< "${state}")"
 
-          if [[ "${package}" != "live" || "${docs}" != "live" ]]; then
-            message="tama_dex ${VERSION} is not live on Hex (package: ${package}, docs: ${docs})."
-
-            if [[ "${package}" == "staged" || "${docs}" == "staged" ]]; then
+          if [[ "${package}" != live || "${docs}" != live ]]; then
+            message="tama_dex ${VERSION} is awaiting Hex (package: ${package}, docs: ${docs})."
+            if [[ "${package}" == staged || "${docs}" == staged ]]; then
               message+=" Approve it at ${approval_url}, then rerun this workflow."
             else
               message+=" Rerun this workflow once Hex serves it."
             fi
-
             echo "::error::${message}"
             echo "${message}" >> "${GITHUB_STEP_SUMMARY}"
             exit 1
           fi
 
       - name: Create GitHub release
-        if: steps.tag.outputs.published == 'true'
+        if: steps.version.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.tag.outputs.version }}
-          TAG: ${{ steps.tag.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          RECOVER_TAG: ${{ inputs.recover_tag }}
         shell: bash
         run: |
+          # Verify any existing tag still points to the exact source we built.
+          if refs="$(git ls-remote --exit-code --tags origin "refs/tags/${TAG}" "refs/tags/${TAG}^{}")"; then
+            tagged_sha="$(awk -v tag="refs/tags/${TAG}" '
+              $2 == tag { direct = $1 }
+              $2 == tag "^{}" { peeled = $1 }
+              END { print peeled ? peeled : direct }
+            ' <<< "${refs}")"
+            if [[ "${tagged_sha}" != "${SOURCE_SHA}" ]]; then
+              echo "::error::${TAG} points to ${tagged_sha}; the release was built from ${SOURCE_SHA}."
+              exit 1
+            fi
+          else
+            status=$?
+            if [[ "${status}" != 2 ]]; then
+              exit "${status}"
+            fi
+            if [[ -n "${RECOVER_TAG}" ]]; then
+              echo "::error::Recovery tag ${TAG} disappeared during publication."
+              exit 1
+            fi
+            ref="refs/tags/${TAG}"
+            gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="${ref}" -f sha="${SOURCE_SHA}" >/dev/null
+          fi
+
           if gh release view "${TAG}" >/dev/null 2>&1; then
             echo "GitHub release ${TAG} already exists."
             exit 0
@@ -183,11 +229,4 @@ jobs:
             found {print}
           ' CHANGELOG.md)"
 
-          if [[ -z "${notes}" ]]; then
-            notes="Release ${TAG}"
-          fi
-
-          gh release create "${TAG}" \
-            --title "${TAG}" \
-            --target "$(git rev-parse HEAD)" \
-            --notes-file <(printf '%s\n' "${notes}")
+          gh release create "${TAG}" --verify-tag --title "${TAG}" --notes-file <(printf '%s\n' "${notes}")
