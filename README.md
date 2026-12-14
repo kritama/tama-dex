@@ -56,9 +56,8 @@ for the host's MCP server.
 
 ## Upgrading to 0.3.0
 
-These examples target the upcoming 0.3.0 release. Keep existing hosts on
-`~> 0.2.0` or their compatible older minor until they migrate. A requirement
-like `~> 0.1` also admits breaking 0.x releases.
+Keep existing hosts on `~> 0.2.0` or their compatible older minor until
+they migrate. A requirement like `~> 0.1` also admits breaking 0.x releases.
 
 Replace `Tama.Dex` with `TamaDEX` in child specs, structs, types, behaviours
 and named `@impl` attributes. Use `alias TamaDEX, as: Dex` to keep a short
