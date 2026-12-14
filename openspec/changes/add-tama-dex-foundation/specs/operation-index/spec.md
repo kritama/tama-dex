@@ -8,7 +8,7 @@ The library SHALL have no application callback.
 
 - Loading or starting the `:tama_dex` dependency MUST NOT open a database,
   create files, start processes or fetch anything.
-- A host SHALL start `Tama.Dex.Index` explicitly, under its own supervisor,
+- A host SHALL start `TamaDEX.Index` explicitly, under its own supervisor,
   with a required `path` (a file path, or `:memory`).
 - A database file MUST be created with mode 0600 and opened in WAL mode.
 - One index process and its linked workers SHALL own the connections and
@@ -22,7 +22,7 @@ The library SHALL have no application callback.
 
 #### Scenario: Missing path
 
-- **WHEN** `Tama.Dex.Index.start_link/1` is called without `path`
+- **WHEN** `TamaDEX.Index.start_link/1` is called without `path`
 - **THEN** it fails to start with an argument error, and creates nothing
 
 ### Requirement: Cassette namespaces
@@ -39,8 +39,8 @@ namespace.
   local cassette's name, MUST fail with `cassette_conflict` and change
   nothing.
 - Changes to one cassette MUST NOT alter any other cassette.
-- `Tama.Dex.unload/2` SHALL remove one cassette.
-- `Tama.Dex.cassettes/1` SHALL report each cassette's name, kind, version,
+- `TamaDEX.unload/2` SHALL remove one cassette.
+- `TamaDEX.cassettes/1` SHALL report each cassette's name, kind, version,
   status, import mode, digest, load time and sources (title, version,
   profile, digest and operation count).
 
@@ -56,7 +56,7 @@ namespace.
 
 ### Requirement: Local cassette loading
 
-`Tama.Dex.load/3` SHALL validate a whole profile document before writing, and
+`TamaDEX.load/3` SHALL validate a whole profile document before writing, and
 install it as one source of the local cassette named by its required
 `cassette` option.
 
@@ -86,7 +86,7 @@ install it as one source of the local cassette named by its required
 
 ### Requirement: Startup-bounded indexing and readiness
 
-- `Tama.Dex.load/3` and `Tama.Dex.import/3` SHALL accept a `timeout`. On expiry
+- `TamaDEX.load/3` and `TamaDEX.import/3` SHALL accept a `timeout`. On expiry
   they SHALL roll back the source transaction, keep the previous entries and
   return `{:error, :deadline}`.
 - Without a `timeout`, they SHALL wait until the work finishes, and MUST NOT
@@ -94,16 +94,16 @@ install it as one source of the local cassette named by its required
 - `import/3` with `async: true` SHALL return `{:ok, ref}` after the size,
   SHA-256, header, schema-object and manifest checks, finish in the index's
   writer, and then send the caller `{:tama_dex_import, ref, result}`.
-- `Tama.Dex.Index.status/1` SHALL report `:ready` whenever at least one
+- `TamaDEX.Index.status/1` SHALL report `:ready` whenever at least one
   cassette is committed. Otherwise it SHALL report importing progress while a
   load or import runs, a failure if the last attempt failed, or `:empty`.
-- `Tama.Dex.cassettes/1` SHALL report each cassette's own status.
+- `TamaDEX.cassettes/1` SHALL report each cassette's own status.
 - While no cassette has been committed and indexing is in progress, `search`
   and `describe` SHALL return `{:error, :not_ready}`, and `execute` SHALL
   return a `not_ready` error with `dispatched: false`, without blocking.
   `describe` and `execute` SHALL also do so for a cassette whose first import
   is still running.
-- Each change of `Tama.Dex.Index.status/1` SHALL emit
+- Each change of `TamaDEX.Index.status/1` SHALL emit
   `[:tama_dex, :index, :status]` telemetry.
 - In a file-backed index, a cassette being re-imported, or a source being
   reloaded, SHALL keep serving its previous entries until its new entries
@@ -163,7 +163,7 @@ The SQLite database SHALL be treated as derived data.
 #### Scenario: Older index file
 
 - **WHEN** a host opens a database written by an older schema version
-- **THEN** every table is recreated empty, `[:tama_dex, :index, :recreated]` is emitted, and `Tama.Dex.cassettes/1` returns an empty list
+- **THEN** every table is recreated empty, `[:tama_dex, :index, :recreated]` is emitted, and `TamaDEX.cassettes/1` returns an empty list
 
 ### Requirement: Index persistence
 

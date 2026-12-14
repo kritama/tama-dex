@@ -22,12 +22,12 @@ defmodule Mix.Tasks.Tama.Dex.Cassette do
   At least one `--document` or `--file` is required. The project is
   compiled first, so `--document` functions can be called. The task prints
   the content digest and the file's SHA-256 to publish with the cassette.
-  See `Tama.Dex.Cassette.build/3`.
+  See `TamaDEX.Cassette.build/3`.
   """
 
   use Mix.Task
 
-  alias Tama.Dex.Cassette
+  alias TamaDEX.Cassette
 
   @switches [
     name: :string,

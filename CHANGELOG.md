@@ -6,6 +6,28 @@ The project follows Semantic Versioning and uses Conventional Commits.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
+### Breaking changes
+
+- Renamed all `Tama.Dex` modules to `TamaDEX` without compatibility aliases.
+  Update child specs, structs, types, behaviours and named `@impl` attributes.
+  Set the dependency to `{:tama_dex, "~> 0.3.0"}`, update the lockfile and
+  recompile host adapters and MCP wrappers that embed tool schemas.
+- Hosts still using the old namespace should pin their compatible minor
+  version, such as `~> 0.2.0`. The package and OTP name, `mix tama.dex.cassette`,
+  both operation profiles, existing cassettes and SQLite indexes remain compatible.
+
+### Added
+
+- Added `TamaDEX.execute_batch/4` and a batch form for the existing MCP
+  `execute` tool. Batches preflight 1–32 ordered calls to one source,
+  support a single host submission or explicitly validated local fallback,
+  and report pending work and uncertain outcomes without replay.
+- Added bounded `[:tama_dex, :execute_batch]` telemetry.
+- Invalid batch results retain safe, declared recovery fields in
+  `error.details.identity`. The step remains unknown and local execution stops.
+
 ## [0.2.0] - 2026-12-02
 
 ### Added

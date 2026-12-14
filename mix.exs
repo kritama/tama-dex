@@ -1,7 +1,7 @@
-defmodule Tama.Dex.MixProject do
+defmodule TamaDEX.MixProject do
   use Mix.Project
 
-  @version "0.2.0"
+  @version "0.3.0"
   @source_url "https://github.com/kritama/tama-dex"
 
   def project do
@@ -18,7 +18,7 @@ defmodule Tama.Dex.MixProject do
       package: package(),
       docs: docs(),
       dialyzer: dialyzer(),
-      test_coverage: [ignore_modules: [~r/^Tama\.Dex\.TestSupport\./]],
+      test_coverage: [ignore_modules: [~r/^TamaDEX\.TestSupport\./]],
       aliases: aliases()
     ]
   end
@@ -63,20 +63,20 @@ defmodule Tama.Dex.MixProject do
       ],
       groups_for_modules: [
         API: [
-          Tama.Dex,
-          Tama.Dex.Index,
-          Tama.Dex.Cassette,
-          Tama.Dex.MCP,
-          Tama.Dex.Executor,
-          Tama.Dex.Telemetry
+          TamaDEX,
+          TamaDEX.Index,
+          TamaDEX.Cassette,
+          TamaDEX.MCP,
+          TamaDEX.Executor,
+          TamaDEX.Telemetry
         ],
         Data: [
-          Tama.Dex.Profile,
-          Tama.Dex.Profile.Issue,
-          Tama.Dex.Document,
-          Tama.Dex.Operation,
-          Tama.Dex.Call,
-          Tama.Dex.Error
+          TamaDEX.Profile,
+          TamaDEX.Profile.Issue,
+          TamaDEX.Document,
+          TamaDEX.Operation,
+          TamaDEX.Call,
+          TamaDEX.Error
         ]
       ]
     ]

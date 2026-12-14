@@ -4,7 +4,7 @@
 
 ### Requirement: Cassette build
 
-`Tama.Dex.Cassette.build/3` and `mix tama.dex.cassette` SHALL build a
+`TamaDEX.Cassette.build/3` and `mix tama.dex.cassette` SHALL build a
 `tama-cassette/1` file holding one cassette, with a required name and version,
 from one or more profile documents given as zero-arity functions or JSON
 files.
@@ -45,7 +45,7 @@ files.
 
 ### Requirement: Cassette verification
 
-`Tama.Dex.Cassette.verify/2` SHALL treat a cassette as untrusted input. It
+`TamaDEX.Cassette.verify/2` SHALL treat a cassette as untrusted input. It
 SHALL:
 - reject files over 64 MiB before opening;
 - read the file once into an in-memory snapshot, and run every later check
@@ -82,7 +82,7 @@ SHALL:
 
 ### Requirement: Cassette import
 
-`Tama.Dex.import/3` SHALL verify a cassette, then replace the whole cassette
+`TamaDEX.import/3` SHALL verify a cassette, then replace the whole cassette
 of that name in one transaction, under the manifest name or the host's `as:`
 name.
 

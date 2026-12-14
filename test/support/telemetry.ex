@@ -1,4 +1,4 @@
-defmodule Tama.Dex.TestSupport.Telemetry do
+defmodule TamaDEX.TestSupport.Telemetry do
   @moduledoc false
 
   # Like :telemetry_test.attach_event_handlers/2, but forwards only events

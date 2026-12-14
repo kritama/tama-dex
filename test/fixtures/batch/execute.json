@@ -1,0 +1,43 @@
+{
+  "request": {
+    "steps": [
+      {"cassette": "demo", "operation_id": "fixture.read", "input": {"profile": "alpha"}},
+      {"cassette": "demo", "operation_id": "fixture.read", "input": {"profile": "beta"}}
+    ],
+    "on_error": "stop"
+  },
+  "approval": {
+    "approval_required": {
+      "execution_id": "ex_42",
+      "plan_id": "plan_42",
+      "plan_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "step_id": "s1"
+    },
+    "dispatched": false
+  },
+  "refusal": {
+    "error": {
+      "kind": "batch_refused",
+      "details": {"step": 2, "kind": "not_permitted"},
+      "message": "Step refused",
+      "dispatched": false
+    }
+  },
+  "pending": {"pending": {"execution_id": "ex_42"}, "dispatched": true},
+  "complete": {
+    "execution_id": "ex_42",
+    "steps": [
+      {"index": 1, "cassette": "demo", "operation_id": "fixture.read", "source": "exos", "status": "ok", "result": {"value": 1}},
+      {"index": 2, "cassette": "demo", "operation_id": "fixture.read", "source": "exos", "status": "failed", "operation_error": {"reason": "denied"}}
+    ],
+    "dispatched": true
+  },
+  "interrupted": {
+    "execution_id": "ex_42",
+    "steps": [
+      {"index": 1, "cassette": "demo", "operation_id": "fixture.read", "source": "exos", "status": "unknown", "error": {"kind": "dispatch_failed", "message": "Outcome unknown. Check status before taking further action.", "dispatched": true}},
+      {"index": 2, "cassette": "demo", "operation_id": "fixture.read", "source": "exos", "status": "not_run"}
+    ],
+    "dispatched": true
+  }
+}
