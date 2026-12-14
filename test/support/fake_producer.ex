@@ -1,4 +1,4 @@
-defmodule Tama.Dex.TestSupport.FakeProducer do
+defmodule TamaDEX.TestSupport.FakeProducer do
   @moduledoc false
 
   # Stands in for a producer library such as opsmaru_incus. It publishes a
@@ -77,17 +77,17 @@ defmodule Tama.Dex.TestSupport.FakeProducer do
   end
 end
 
-defmodule Tama.Dex.TestSupport.AcmeAdapter do
+defmodule TamaDEX.TestSupport.AcmeAdapter do
   @moduledoc false
 
-  # A host adapter: translates a Tama.Dex.Call into the producer's call.
+  # A host adapter: translates a TamaDEX.Call into the producer's call.
 
-  @behaviour Tama.Dex.Executor
+  @behaviour TamaDEX.Executor
 
-  alias Tama.Dex.TestSupport.FakeProducer
+  alias TamaDEX.TestSupport.FakeProducer
 
-  @impl Tama.Dex.Executor
-  def execute(%Tama.Dex.Call{} = call, input) do
+  @impl TamaDEX.Executor
+  def execute(%TamaDEX.Call{} = call, input) do
     FakeProducer.run(call.operation_id, input,
       authorizer: Keyword.fetch!(call.opts, :authorizer),
       caller: call.context,
@@ -96,7 +96,7 @@ defmodule Tama.Dex.TestSupport.AcmeAdapter do
   end
 end
 
-defmodule Tama.Dex.TestSupport.AcmeAuthorizer do
+defmodule TamaDEX.TestSupport.AcmeAuthorizer do
   @moduledoc false
 
   def allow?(%{allowed: allowed}, scopes), do: allowed and "acme.read" in scopes

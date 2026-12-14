@@ -101,7 +101,7 @@ jobs:
           TAMA_DEX_RELEASE_CASSETTE: ${{ runner.temp }}/tama-dex-v0.1.0.tama-cassette
         run: |
           mix deps.get --only test
-          mix test --only integration test/tama/dex/release_compatibility_test.exs
+          mix test --only integration test/tama_dex/release_compatibility_test.exs
 
   benchmark:
     name: Import benchmark

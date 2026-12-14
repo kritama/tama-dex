@@ -1,12 +1,12 @@
-defmodule Tama.Dex.TestSupport.CountingExecutor do
+defmodule TamaDEX.TestSupport.CountingExecutor do
   @moduledoc false
 
   # Reports every call to the test process given in `opts[:test]`, then
   # answers with `opts[:respond].(call, input)`, or `{:ok, %{}}`.
 
-  @behaviour Tama.Dex.Executor
+  @behaviour TamaDEX.Executor
 
-  @impl Tama.Dex.Executor
+  @impl TamaDEX.Executor
   def execute(call, input) do
     send(Keyword.fetch!(call.opts, :test), {:executed, call, input})
 
@@ -17,7 +17,7 @@ defmodule Tama.Dex.TestSupport.CountingExecutor do
   end
 end
 
-defmodule Tama.Dex.TestSupport.NoCallbackExecutor do
+defmodule TamaDEX.TestSupport.NoCallbackExecutor do
   @moduledoc false
 
   def run(_call, _input), do: {:ok, %{}}

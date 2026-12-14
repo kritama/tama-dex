@@ -1,4 +1,4 @@
-defmodule Tama.Dex.TestSupport.Documents do
+defmodule TamaDEX.TestSupport.Documents do
   @moduledoc false
 
   # Builds small valid profile documents for tests.

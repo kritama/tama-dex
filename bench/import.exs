@@ -8,7 +8,7 @@
 # is removed afterwards. Prints the median and slowest of several runs, in
 # milliseconds, as a Markdown table.
 
-defmodule Tama.Dex.Bench do
+defmodule TamaDEX.Bench do
   @runs 5
   @target_ms 2_000
   @fixture Path.expand("../test/fixtures/profile/valid/opsmaru_incus.json", __DIR__)
@@ -54,7 +54,7 @@ defmodule Tama.Dex.Bench do
     path = Path.join(dir, "bench.tama-cassette")
 
     {build_ms, {:ok, built}} =
-      timed(fn -> Tama.Dex.Cassette.build(documents, path, name: "bench", version: "1") end)
+      timed(fn -> TamaDEX.Cassette.build(documents, path, name: "bench", version: "1") end)
 
     [
       {label, operations, "load (rebuild)", runs(dir, &load(&1, documents))},
@@ -66,18 +66,18 @@ defmodule Tama.Dex.Bench do
 
   defp load(index, documents) do
     Enum.each(documents, fn document ->
-      {:ok, %{changed: true}} = Tama.Dex.load(index, document, cassette: "bench")
+      {:ok, %{changed: true}} = TamaDEX.load(index, document, cassette: "bench")
     end)
   end
 
   defp import(index, path, pin) do
-    {:ok, %{changed: true}} = Tama.Dex.import(index, path, sha256: pin)
+    {:ok, %{changed: true}} = TamaDEX.import(index, path, sha256: pin)
   end
 
   defp runs(dir, fun) do
     for run <- 1..@runs do
       database = Path.join(dir, "index-#{run}.sqlite3")
-      {:ok, index} = Tama.Dex.Index.start_link(path: database)
+      {:ok, index} = TamaDEX.Index.start_link(path: database)
 
       try do
         {ms, _result} = timed(fn -> fun.(index) end)
@@ -124,4 +124,4 @@ defmodule Tama.Dex.Bench do
   defp ms(value), do: :erlang.float_to_binary(value / 1, decimals: 1)
 end
 
-Tama.Dex.Bench.run()
+TamaDEX.Bench.run()
