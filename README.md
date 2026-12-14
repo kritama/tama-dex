@@ -25,7 +25,7 @@ replaces that with:
 4. **`execute`.** The caller names the cassette and operation. It checks the
    caller's scopes, any confirmation rule and the input schema, then hands the
    call to the executor the host registered for that source: a host module
-   implementing `Tama.Dex.Executor`, typically an adapter around the
+   implementing `TamaDEX.Executor`, typically an adapter around the
    producer's own run function.
 
 5. **Cassettes.** A producer's CI can build a portable, prebuilt index file
@@ -42,11 +42,11 @@ replaces that with:
  opsmaru_incus ──┐  Tama operations profile documents (data)
  Macus runtime ──┤
                  v
-   host (e.g. Macus) ── Tama.Dex.Index (SQLite, host-supervised)
+   host (e.g. Macus) ── TamaDEX.Index (SQLite, host-supervised)
                  │
-                 └── MCP server: search / execute ── Tama.Dex handlers
+                 └── MCP server: search / execute ── TamaDEX handlers
                                                        │
-                                     host executor per source (Tama.Dex.Executor)
+                                     host executor per source (TamaDEX.Executor)
 ```
 
 tama-dex is a library. It starts nothing on load, holds no listener, never
@@ -54,12 +54,26 @@ fetches documents or cassettes over the network, and never runs an operation its
 doesn't depend on `tama_mcp`. It provides the two tool definitions as data
 for the host's MCP server.
 
+## Upgrading to 0.3.0
+
+These examples target the upcoming 0.3.0 release. Keep existing hosts on
+`~> 0.2.0` or their compatible older minor until they migrate. A requirement
+like `~> 0.1` also admits breaking 0.x releases.
+
+Replace `Tama.Dex` with `TamaDEX` in child specs, structs, types, behaviours
+and named `@impl` attributes. Use `alias TamaDEX, as: Dex` to keep a short
+alias. Update the dependency and lockfile together and recompile host adapters
+and MCP wrappers that embed schemas. There are no compatibility modules.
+The OTP app, configuration, telemetry names, `:tama_dex_import` messages
+and `mix tama.dex.cassette` command are unchanged. Reuse existing databases
+and cassettes without conversion.
+
 ## Installation
 
 ```elixir
 def deps do
   [
-    {:tama_dex, "~> 0.1"}
+    {:tama_dex, "~> 0.3.0"}
   ]
 end
 ```
@@ -73,7 +87,7 @@ database path. Loading the dependency starts nothing.
 
 ```elixir
 children = [
-  {Tama.Dex.Index, path: "/var/lib/my_host/tama-dex.sqlite3", name: MyHost.Dex}
+  {TamaDEX.Index, path: "/var/lib/my_host/tama-dex.sqlite3", name: MyHost.Dex}
 ]
 ```
 
@@ -89,7 +103,7 @@ unchanged document is a no-op.
 
 ```elixir
 {:ok, _loaded} =
-  Tama.Dex.load(MyHost.Dex, MyHost.Runtime.operations_document(), cassette: "macus")
+  TamaDEX.load(MyHost.Dex, MyHost.Runtime.operations_document(), cassette: "macus")
 ```
 
 Or import a cassette a producer published, from a local file the host
@@ -99,15 +113,15 @@ cassette.
 
 ```elixir
 {:ok, %{cassette: "opsmaru_incus", mode: :copy}} =
-  Tama.Dex.import(MyHost.Dex, "priv/cassettes/opsmaru_incus-1.4.0.tama-cassette",
+  TamaDEX.import(MyHost.Dex, "priv/cassettes/opsmaru_incus-1.4.0.tama-cassette",
     sha256: "9f2c…"
   )
 ```
 
 To keep startup bounded, pass `timeout:` (the work rolls back when it runs
 out) or `async: true` (returns `{:ok, ref}`, then sends
-`{:tama_dex_import, ref, result}`). `Tama.Dex.Index.status/1` and
-`Tama.Dex.cassettes/1` report readiness. While nothing is committed, search
+`{:tama_dex_import, ref, result}`). `TamaDEX.Index.status/1` and
+`TamaDEX.cassettes/1` report readiness. While nothing is committed, search
 and execute answer `not_ready` instead of waiting.
 
 ### Register executors
@@ -117,10 +131,10 @@ to the executor the host registered for the operation's source:
 
 ```elixir
 defmodule MyHost.IncusExecutor do
-  @behaviour Tama.Dex.Executor
+  @behaviour TamaDEX.Executor
 
-  @impl Tama.Dex.Executor
-  def execute(%Tama.Dex.Call{} = call, input) do
+  @impl TamaDEX.Executor
+  def execute(%TamaDEX.Call{} = call, input) do
     OpsmaruIncus.run(call.operation_id, input,
       authorizer: Keyword.fetch!(call.opts, :authorizer),
       scopes: call.scopes
@@ -140,19 +154,60 @@ scopes allow, and execute checks them again on every call.
 
 ```elixir
 {:ok, %{results: [%{cassette: "opsmaru_incus", operation_id: "incus_instance_list"} | _]}} =
-  Tama.Dex.search(MyHost.Dex, "list instances", scopes: caller.scopes)
+  TamaDEX.search(MyHost.Dex, "list instances", scopes: caller.scopes)
 
 {:ok, %{result: result}} =
-  Tama.Dex.execute(MyHost.Dex, "opsmaru_incus", "incus_instance_list", %{},
+  TamaDEX.execute(MyHost.Dex, "opsmaru_incus", "incus_instance_list", %{},
     scopes: caller.scopes,
     executors: executors(),
     context: caller
   )
 ```
 
-An error is a `Tama.Dex.Error` with a `kind` and `dispatched`.
+An error is a `TamaDEX.Error` with a `kind` and `dispatched`.
 `dispatched: true` means the executor was called, so the operation may have
 taken effect. tama-dex never retries.
+
+### Execute an ordered batch
+
+Pass 1–32 calls to one verified source. Different cassette aliases can
+share a source. Every call must pass authorization, confirmation and
+schema checks before the host receives the batch.
+
+```elixir
+steps =
+  for profile <- ["alpha", "beta"] do
+    %{"cassette" => "demo", "operation_id" => "fixture.read", "input" => %{"profile" => profile}}
+  end
+
+TamaDEX.execute_batch(MyHost.Dex, steps, :stop,
+  scopes: caller.scopes, context: caller, executors: executors()
+)
+```
+
+The MCP `execute` tool accepts `%{"steps" => steps, "on_error" => "stop"}`.
+The default is `"stop"`. Use `"continue"` to proceed after a validated
+operation failure. There is no rollback. The host still enforces request
+byte limits, target and provider compatibility, and operation eligibility.
+
+Implement `execute_batch/2` in your `TamaDEX.Executor` adapter to receive
+a single submission.
+Remote adapters must check capability support first. Sequential fallback
+requires a trusted `{MyAdapter, batch_fallback: :local}` registration and
+a side-effect-free `validate_batch/2` callback that approves all pairs
+together. An uncertain local result halts either mode.
+
+- A refusal or approval pause means no operation ran. Only an authenticated
+  owner decision on the original plan may release a pause.
+- Pending work carries an execution ID. Recover by status using that ID.
+- Terminal outcomes report one-based indices in request order. Each step
+  is `ok`, `failed`, `unknown` or `not_run`. Missing or ambiguous receipts
+  are unknown. Only explicit evidence establishes that a step never ran.
+  When invalid output includes bounded `x-tama-identity` values, the step
+  stays unknown and its error carries those values in `details.identity`
+  for reconciliation. The Elixir outcome is then `{:unknown, error}`.
+
+Never resubmit a pending or uncertain batch.
 
 ### Build a cassette
 
@@ -169,14 +224,14 @@ mix tama.dex.cassette --name acme --version 1.0.0 \
 
 ### Telemetry
 
-tama-dex emits `[:tama_dex, :load | :import | :search | :execute, ...]` spans
+tama-dex emits `[:tama_dex, :load | :import | :search | :execute | :execute_batch, ...]` spans
 and `[:tama_dex, :index, :recreated | :status]` events. Their metadata never
 holds query text, inputs, results, schemas or file paths. See
-`Tama.Dex.Telemetry`.
+`TamaDEX.Telemetry`.
 
 ## MCP tools
 
-`Tama.Dex.MCP.search_tool/0` and `execute_tool/0` return the two tool
+`TamaDEX.MCP.search_tool/0` and `execute_tool/0` return the two tool
 definitions as data: a name, title, description, JSON Schema 2020-12 input
 and output schemas, and annotations. `handle_search/3` and `handle_execute/4`
 take the index, the tool arguments and the caller, and return JSON-safe maps
@@ -191,8 +246,8 @@ compile-time dependency so Mix refreshes the schemas when Dex changes.
 ```elixir
 defmodule MyHost.DexTool do
   @tools [
-    search_tool: Tama.Dex.MCP.search_tool(),
-    execute_tool: Tama.Dex.MCP.execute_tool()
+    search_tool: TamaDEX.MCP.search_tool(),
+    execute_tool: TamaDEX.MCP.execute_tool()
   ]
 
   defmacro __using__(opts) do
@@ -211,7 +266,10 @@ defmodule MyHost.DexTool do
   end
 
   def respond(structured) do
-    failed? = Map.has_key?(structured, "error") or Map.has_key?(structured, "operation_error")
+    failed? =
+      Map.has_key?(structured, "error") or Map.has_key?(structured, "operation_error") or
+        Enum.any?(Map.get(structured, "steps", []), &(&1["status"] in ["failed", "unknown"]))
+
     build = if failed?, do: &TamaMCP.Response.tool_error/1, else: &TamaMCP.Response.success/1
 
     {:ok,
@@ -227,7 +285,7 @@ defmodule MyHost.Tools.Search do
 
   @impl TamaMCP.Tool
   def call(arguments, context) do
-    MyHost.Dex |> Tama.Dex.MCP.handle_search(arguments, context) |> MyHost.DexTool.respond()
+    MyHost.Dex |> TamaDEX.MCP.handle_search(arguments, context) |> MyHost.DexTool.respond()
   end
 end
 
@@ -237,7 +295,7 @@ defmodule MyHost.Tools.Execute do
   @impl TamaMCP.Tool
   def call(arguments, context) do
     MyHost.Dex
-    |> Tama.Dex.MCP.handle_execute(arguments, context, MyHost.executors())
+    |> TamaDEX.MCP.handle_execute(arguments, context, MyHost.executors())
     |> MyHost.DexTool.respond()
   end
 end
@@ -252,7 +310,7 @@ end
 
 `MyHost.executors/0` returns the host's executor registrations, such as
 `%{"opsmaru_incus" => {MyHost.IncusExecutor, authorizer: MyHost.Authorizer}}`
-(see `Tama.Dex.Executor`). An `execute` error with `"dispatched" => true`
+(see `TamaDEX.Executor`). An `execute` error with `"dispatched" => true`
 means the operation may have taken effect, so the agent should reconcile
 rather than retry.
 

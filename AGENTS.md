@@ -1,7 +1,7 @@
 # Project instructions
 
 tama-dex is a pure Elixir library (`:tama_dex`). It ingests operation documents
-in the **Tama operations profile** of OpenAPI 3.1 (`tama-operations/1`, defined
+in the **Tama operations profile** of OpenAPI 3.1 (`tama-operations/1` and `tama-operations/2`, defined
 in `docs/tama-operations-profile.md`), indexes them in SQLite, and provides
 scope-filtered `search` and validated `execute` for hosts whose MCP server
 exposes only those two tools. Producers such as `opsmaru_incus` and Macus
@@ -12,7 +12,7 @@ server.
 
 - Do not add an application callback. Loading or starting the dependency must
   not open a database, create files, start processes, or fetch anything. The
-  host starts `Tama.Dex.Index` under its own supervisor, with an explicit
+  host starts `TamaDEX.Index` under its own supervisor, with an explicit
   database path, and passes the index into every call.
 - Do not add HTTP endpoints, listeners, Phoenix, Ecto, Plug servers, an MCP
   server, or network fetching of documents or cassettes. Hosts pass documents
@@ -25,16 +25,20 @@ server.
   host's MCP server wraps them.
 - tama-dex never performs an operation itself. `execute` validates the call
   and then hands it to an executor that the host registers for the operation's
-  source: a host adapter module implementing `Tama.Dex.Executor`. Producers
+  source: a host adapter module implementing `TamaDEX.Executor`. Producers
   never need tama_dex to be executable; keep indexing a data contract. Never retry or replay a dispatched call, because the operation may
   already have been accepted.
+- Use the `TamaDEX` namespace throughout, except for the existing
+  `Mix.Tasks.Tama.Dex.Cassette` command. Preflight a whole batch before
+  dispatch. Only a trusted local registration with a whole-batch validator
+  may execute steps sequentially.
 - Search visibility is not authorization. `execute` re-checks the caller's
   verified scopes against the operation's scopes on every call.
 
 ## Contracts
 
 - The profile is a versioned contract with its producers. Change
-  `tama-operations/1` only by defining a new profile version, coordinated with
+  either profile only by defining a new profile version, coordinated with
   `opsmaru_incus` and Macus. Keep the profile document, its JSON Schema in
   `priv/profile/` and the validator in agreement.
 - The SQLite index is derived data. Profile documents are the source of truth.

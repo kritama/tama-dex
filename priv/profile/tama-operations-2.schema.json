@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/kritama/tama-dex/blob/develop/priv/profile/tama-operations-2.schema.json",
   "title": "Tama operations profile, tama-operations/2",
-  "description": "The shape of a tama-operations/2 document, an OpenAPI 3.1 document with x-tama-* extensions. Rules JSON Schema can't express, such as a path suffix matching its operationId, are applied by Tama.Dex.Profile.validate/1. See docs/tama-operations-profile.md.",
+  "description": "The shape of a tama-operations/2 document, an OpenAPI 3.1 document with x-tama-* extensions. Rules JSON Schema can't express, such as a path suffix matching its operationId, are applied by TamaDEX.Profile.validate/1. See docs/tama-operations-profile.md.",
   "type": "object",
   "required": ["openapi", "info", "x-tama-profile", "x-tama-source", "paths"],
   "properties": {

@@ -4,7 +4,7 @@ This profile is the standard way for a library or service to publish its
 operations so tama-dex can index, search and execute them. A profile document
 is an ordinary OpenAPI 3.1 document with a few constraints and `x-tama-*`
 extensions. Producers build it as plain data. They don't depend on tama-dex at
-runtime, but they may use `Tama.Dex.Profile.validate/1` as a test-only
+runtime, but they may use `TamaDEX.Profile.validate/1` as a test-only
 dependency to check conformance.
 
 Known producers are `opsmaru_incus` (from 0.2.0) and Macus (its runtime
@@ -56,7 +56,7 @@ rejected.
 | `x-tama-scopes` | MUST be a non-empty array of unique scope tokens matching `^[A-Za-z0-9._:-]{1,128}$`. A caller needs **every** listed scope. |
 | `x-tama-destructive` | MUST be a boolean. |
 | `x-tama-confirmation` | MAY be `{"field": <name>, "description": <text>}`. `field` MUST name a required top-level string property of the input schema. `description` (at most 256 characters) tells the caller what value to send, for example "the full fingerprint". |
-| `x-tama-bounds` | MAY be an object of non-negative integers keyed by `^[a-z][a-z0-9_]{0,63}$`, for example `max_items`. It is informational: returned in results, never enforced by Tama.Dex. |
+| `x-tama-bounds` | MAY be an object of non-negative integers keyed by `^[a-z][a-z0-9_]{0,63}$`, for example `max_items`. It is informational: returned in results, never enforced by TamaDEX. |
 | `x-tama-identity` | MAY list up to 8 unique top-level property names declared by the `"200"` or `"default"` schema, for example `operation_id` or `status`. When a dispatched result fails validation, tama-dex copies those properties' string, integer or boolean values (each at most 256 bytes) into its `invalid_output` error, so callers can reconcile a call that may already have taken effect. |
 | Other `x-<prefix>-*` | Kept as opaque metadata (at most 16 KiB per operation) and returned with full operation detail, for example `x-opsmaru-requires`. |
 

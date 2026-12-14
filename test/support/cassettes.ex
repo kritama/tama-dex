@@ -1,17 +1,17 @@
-defmodule Tama.Dex.TestSupport.Cassettes do
+defmodule TamaDEX.TestSupport.Cassettes do
   @moduledoc false
 
   # Builds and alters cassettes for tests, always under a test's tmp_dir.
   # None is committed.
 
-  import Tama.Dex.TestSupport.Documents
+  import TamaDEX.TestSupport.Documents
 
   alias Exqlite.Sqlite3
-  alias Tama.Dex.Cassette
-  alias Tama.Dex.Cassette.Format
-  alias Tama.Dex.Cassette.Reader
-  alias Tama.Dex.Index
-  alias Tama.Dex.Index.SQL
+  alias TamaDEX.Cassette
+  alias TamaDEX.Cassette.Format
+  alias TamaDEX.Cassette.Reader
+  alias TamaDEX.Index
+  alias TamaDEX.Index.SQL
 
   @doc "Builds a cassette at `dir/file` and returns the build result."
   def build!(dir, file, documents, opts) do
