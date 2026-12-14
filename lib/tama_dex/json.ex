@@ -89,4 +89,20 @@ defmodule TamaDEX.JSON do
 
   defp canonicalize(list) when is_list(list), do: Enum.map(list, &canonicalize/1)
   defp canonicalize(value), do: value
+
+  # Tool schemas are compiled once per node and kept in :persistent_term,
+  # keyed by their content so a changed schema is never served stale.
+  def compiled(key, schema) do
+    term_key = {__MODULE__, key, :erlang.phash2(schema)}
+
+    case :persistent_term.get(term_key, nil) do
+      nil ->
+        {:ok, compiled} = JSONSchex.compile(schema, draft: "draft2020_12")
+        :persistent_term.put(term_key, compiled)
+        compiled
+
+      compiled ->
+        compiled
+    end
+  end
 end

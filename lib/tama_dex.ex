@@ -20,6 +20,7 @@ defmodule TamaDEX do
   to one kind.
   """
 
+  alias TamaDEX.Batch
   alias TamaDEX.Cassette
   alias TamaDEX.Cassette.Import
   alias TamaDEX.Cassette.Reader
@@ -420,22 +421,35 @@ defmodule TamaDEX do
   """
   @spec execute(Index.t(), cassette(), String.t(), term(), keyword()) :: execute_result()
   def execute(index, cassette, operation_id, input, opts) do
-    options = %{
-      cassette: cassette!(cassette),
-      operation_id: operation_id!(operation_id),
-      scopes: Search.scopes!(Keyword.get(opts, :scopes)),
-      executors: executors!(Keyword.get(opts, :executors)),
-      context: Keyword.get(opts, :context)
-    }
-
-    metadata = %{cassette: options.cassette, operation_id: options.operation_id}
+    metadata = %{cassette: cassette!(cassette), operation_id: operation_id!(operation_id)}
+    options = Execute.options!(opts)
 
     Telemetry.span([:tama_dex, :execute], metadata, fn ->
-      {outcome, source} =
-        Execute.run(index, options.cassette, options.operation_id, input, options)
-
+      {outcome, source} = Execute.run(index, cassette, operation_id, input, options)
       {outcome, Map.merge(metadata, %{source: source, outcome: outcome_kind(outcome)})}
     end)
+  end
+
+  @doc """
+  Checks 1–32 ordered calls to a single routing source before dispatch.
+
+  Each step is a string-keyed map with exactly `"cassette"`, `"operation_id"`
+  and object `"input"`. Pass `:stop` or `:continue` and the same trusted options
+  as `execute/5`. See `TamaDEX.Executor` for whole-batch admission.
+
+  Returns `{:refused, error}`, `{:approval_required, approval}`,
+  `{:pending, execution_id}` or `{:outcomes, execution_id, entries}`.
+  Entries are one-based index/outcome pairs in request order. A local batch
+  has no execution ID. Recover pending or unknown work through the host
+  using the original identity. Never resubmit the batch.
+  """
+  @spec execute_batch(Index.t(), [map()], TamaDEX.Executor.mode(), keyword()) ::
+          TamaDEX.Executor.batch_result()
+  def execute_batch(index, steps, on_error, opts) do
+    mode = if on_error in [:stop, :continue], do: Atom.to_string(on_error)
+    request = %{"steps" => steps, "on_error" => mode}
+    {result, _source} = Batch.run(index, request, opts)
+    result
   end
 
   defp operation_id!(id) when is_binary(id), do: id
@@ -443,14 +457,6 @@ defmodule TamaDEX do
   defp operation_id!(id) do
     raise ArgumentError, "the operation ID must be a string, got: #{inspect(id)}"
   end
-
-  defp executors!(executors) when is_map(executors), do: executors
-
-  defp executors!(nil),
-    do: raise(ArgumentError, ":executors is required, a map of source to executor")
-
-  defp executors!(_executors),
-    do: raise(ArgumentError, ":executors must be a map of source to executor")
 
   defp outcome_kind({:ok, _result}), do: :ok
   defp outcome_kind({:error, %TamaDEX.Error{kind: kind}}), do: kind

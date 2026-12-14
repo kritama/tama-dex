@@ -46,10 +46,53 @@ defmodule TamaDEX.Executor do
   """
 
   alias TamaDEX.Call
+  alias TamaDEX.Error
 
   @doc """
   Runs one validated call. `input` has already passed the operation's input
   schema, and is passed unaltered.
   """
   @callback execute(call :: Call.t(), input :: map()) :: {:ok, map()} | {:error, map()}
+
+  @type mode :: :stop | :continue
+  @type pair :: {Call.t(), map()}
+  @type entry :: {pos_integer(), {:ok, map()} | {:error, map()} | :unknown | :not_run}
+  @type batch_result ::
+          {:approval_required, map()}
+          | {:refused, Error.t()}
+          | {:pending, String.t()}
+          | {:outcomes, String.t() | nil, [entry()]}
+
+  @doc """
+  Checks eligibility, common target and compatible provider, then submits
+  the whole ordered batch at most once. Takes precedence over local fallback.
+
+  Remote adapters must verify support before submission, bind the plan,
+  verify approval digests and execution identity, and map stable step IDs
+  to one-based indices. Only return a refusal for proven non-dispatch and
+  `:not_run` for a provably untouched step. Use `:unknown` for uncertainty.
+  Reserve a nil execution ID for synchronous local outcomes. The host owns
+  status recovery, signing, authorization and idempotency.
+
+  An approval has exactly four string keys: `execution_id`, `plan_id`,
+  `step_id` and `plan_digest` (a `sha256:` prefix and 64 lowercase hex digits).
+  Use nonblank UTF-8 identifiers of at most 256 bytes. A refusal must carry
+  a safe message and only optional `:step` and `:kind` details. Never include
+  transport errors, input values or results in a refusal.
+  """
+  @callback execute_batch([pair()], mode()) :: batch_result()
+
+  @doc """
+  Checks all pairs without side effects before sequential local execution.
+  Requires a trusted registration of `{MyAdapter, batch_fallback: :local}`.
+  Exclude interactive and owner-only operations and enforce target and
+  provider compatibility from trusted host policy. Return the first
+  ineligible one-based index. Only `:ok` permits any call to `execute/2`.
+  """
+  @callback validate_batch([pair()], mode()) ::
+              :ok
+              | {:error, pos_integer(),
+                 :not_batchable | :incompatible_target | :incompatible_provider}
+
+  @optional_callbacks execute_batch: 2, validate_batch: 2
 end

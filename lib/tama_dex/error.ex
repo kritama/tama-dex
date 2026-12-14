@@ -1,6 +1,6 @@
 defmodule TamaDEX.Error do
   @moduledoc """
-  An error produced by tama-dex during `TamaDEX.execute/5`.
+  An error produced by tama-dex during `TamaDEX.execute/5` or `TamaDEX.execute_batch/4`.
 
   `dispatched` says whether the executor was called:
 
@@ -8,6 +8,11 @@ defmodule TamaDEX.Error do
     `:no_executor`, `:invalid_input` and `:confirmation_required`.
   - `true`: the operation may have taken effect, and must be reconciled
     rather than retried. Kinds `:dispatch_failed` and `:invalid_output`.
+
+  A batch refusal always has `dispatched: false`. Its kind is
+  `:invalid_arguments`, `:batch_too_large`, `:mixed_sources`, `:not_batchable`
+  or `:batch_refused`. When known, `details.step` is the one-based index
+  and `details.kind` is the safe underlying cause.
 
   An executor's own valid error is not a `TamaDEX.Error`. `execute/5`
   returns it as `{:error, %{cassette, operation_id, source, operation_error}}`,
@@ -30,7 +35,12 @@ defmodule TamaDEX.Error do
   alias TamaDEX.Text
 
   @type kind ::
-          :not_found
+          :invalid_arguments
+          | :batch_too_large
+          | :mixed_sources
+          | :not_batchable
+          | :batch_refused
+          | :not_found
           | :not_ready
           | :no_executor
           | :invalid_input

@@ -22,28 +22,53 @@ defmodule TamaDEX.Execute do
 
   @type outcome :: TamaDEX.execute_result()
 
+  @doc false
+  def options!(opts) do
+    %{
+      scopes: Search.scopes!(Keyword.get(opts, :scopes)),
+      executors: executors!(Keyword.get(opts, :executors)),
+      context: Keyword.get(opts, :context)
+    }
+  end
+
+  defp executors!(executors) when is_map(executors), do: executors
+
+  defp executors!(nil),
+    do: raise(ArgumentError, ":executors is required, a map of source to executor")
+
+  defp executors!(_executors),
+    do: raise(ArgumentError, ":executors must be a map of source to executor")
+
   @doc "Runs a validated execute. Returns the outcome and the source (or `nil`)."
   @spec run(Index.t(), String.t(), String.t(), term(), map()) :: {outcome(), String.t() | nil}
   def run(index, cassette, operation_id, input, options) do
+    case prepare(index, cassette, operation_id, input, options) do
+      {:ok, checked} -> {dispatch(index, checked), checked.call.source}
+      {:error, error, source} -> {{:error, error}, source}
+    end
+  end
+
+  # Keep authorization and schema checks identical for single calls and batches.
+  def prepare(index, cassette, operation_id, input, options) do
     case Index.read_ready(
            index,
            {:cassette, cassette},
            &lookup(&1, cassette, operation_id, options.scopes)
          ) do
       {:ok, nil} ->
-        {{:error, Error.new(:not_found, "No such operation is available to this caller.")}, nil}
+        {:error, Error.new(:not_found, "No such operation is available to this caller."), nil}
 
       {:ok, operation} ->
-        {dispatch(index, operation, input, options), operation.source}
+        check(index, operation, input, options)
 
       {:error, :not_ready} ->
-        {{:error,
-          Error.new(:not_ready, "The operation index is still loading. Try again shortly.")}, nil}
+        {:error,
+         Error.new(:not_ready, "The operation index is still loading. Try again shortly."), nil}
     end
   end
 
-  defp dispatch(index, operation, input, options) do
-    with {:ok, executor} <- executor(options.executors, operation.source),
+  defp check(index, operation, input, options) do
+    with {:ok, {module, opts}} <- executor(options.executors, operation.source),
          :ok <- check_shape(input),
          :ok <- check_confirmation(operation.confirmation, input),
          :ok <- check_input(index, operation, input) do
@@ -53,13 +78,23 @@ defmodule TamaDEX.Execute do
         operation_id: operation.operation_id,
         scopes: options.scopes,
         context: options.context,
-        opts: elem(executor, 1)
+        opts: opts
       }
 
-      call
-      |> invoke(elem(executor, 0), input)
-      |> check_result(index, operation)
+      {:ok, %{call: call, module: module, input: input, operation: operation}}
+    else
+      {:error, error} -> {:error, error, operation.source}
     end
+  end
+
+  def dispatch(index, checked) do
+    checked.call
+    |> invoke(checked.module, checked.input)
+    |> check_result(index, checked.operation)
+  end
+
+  def receipt(index, checked, reply) do
+    check_result({:returned, reply}, index, checked.operation)
   end
 
   # Lookup

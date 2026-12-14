@@ -9,7 +9,7 @@ defmodule TamaDEX.Telemetry do
   ## Spans
 
   `[:tama_dex, name, :start | :stop | :exception]`, where `name` is
-  `:load`, `:import`, `:search` or `:execute`. `:start` carries
+  `:load`, `:import`, `:search`, `:execute` or `:execute_batch`. `:start` carries
   `monotonic_time` and `system_time`, `:stop` and `:exception` carry
   `duration` and `monotonic_time`, in native time units. All three carry a
   `telemetry_span_context` that ties them together.
@@ -20,11 +20,13 @@ defmodule TamaDEX.Telemetry do
   | `:import` | `cassette` | `result`, and on success `version`, `mode`, `changed`, `sources`, `operations` |
   | `:search` | `cassette` (or nil), `query_length` (bytes), `limit` | `results`, `truncated`, and `not_ready: true` when the index wasn't ready |
   | `:execute` | `cassette`, `operation_id` | `source` (or nil), `outcome` (`:ok`, `:operation_error` or a `TamaDEX.Error` kind) |
+  | `:execute_batch` | `steps` (capped at 32) | verified `source` when known and counts for `ok`, `failed`, `unknown`, `not_run` |
 
-  `:load`, `:search` and `:execute` run in the calling process. `:import`
+  `:load`, `:search`, `:execute` and `:execute_batch` run in the calling process. `:import`
   runs in the index's writer process.
 
-  An `:exception` event has the `:start` metadata plus `kind`, `reason` and
+  Batch exceptions carry only the start metadata. For other spans,
+  an `:exception` event has the `:start` metadata plus `kind`, `reason` and
   `stacktrace`, reduced so they hold no data:
 
   - `reason` is the exception's module for an error (an Erlang error is
@@ -67,11 +69,7 @@ defmodule TamaDEX.Telemetry do
         :telemetry.execute(
           event ++ [:exception],
           %{duration: stop - start, monotonic_time: stop},
-          Map.merge(metadata, %{
-            kind: kind,
-            reason: reason(kind, reason, stacktrace),
-            stacktrace: Enum.map(stacktrace, &frame/1)
-          })
+          exception_metadata(event, metadata, kind, reason, stacktrace)
         )
 
         :erlang.raise(kind, reason, stacktrace)
@@ -87,6 +85,16 @@ defmodule TamaDEX.Telemetry do
 
         result
     end
+  end
+
+  defp exception_metadata([:tama_dex, :execute_batch], metadata, _, _, _), do: metadata
+
+  defp exception_metadata(_, metadata, kind, reason, stacktrace) do
+    Map.merge(metadata, %{
+      kind: kind,
+      reason: reason(kind, reason, stacktrace),
+      stacktrace: Enum.map(stacktrace, &frame/1)
+    })
   end
 
   defp reason(:error, reason, stacktrace),

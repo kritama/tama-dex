@@ -168,6 +168,44 @@ An error is a `TamaDEX.Error` with a `kind` and `dispatched`.
 `dispatched: true` means the executor was called, so the operation may have
 taken effect. tama-dex never retries.
 
+### Execute an ordered batch
+
+Pass 1–32 calls to one verified source. Different cassette aliases can
+share a source. Every call must pass authorization, confirmation and
+schema checks before the host receives the batch.
+
+```elixir
+steps =
+  for profile <- ["alpha", "beta"] do
+    %{"cassette" => "demo", "operation_id" => "fixture.read", "input" => %{"profile" => profile}}
+  end
+
+TamaDEX.execute_batch(MyHost.Dex, steps, :stop,
+  scopes: caller.scopes, context: caller, executors: executors()
+)
+```
+
+The MCP `execute` tool accepts `%{"steps" => steps, "on_error" => "stop"}`.
+The default is `"stop"`. Use `"continue"` to proceed after a validated
+operation failure. There is no rollback. The host still enforces request
+byte limits, target and provider compatibility, and operation eligibility.
+
+Implement `execute_batch/2` in your `TamaDEX.Executor` adapter to receive
+a single submission.
+Remote adapters must check capability support first. Sequential fallback
+requires a trusted `{MyAdapter, batch_fallback: :local}` registration and
+a side-effect-free `validate_batch/2` callback that approves all pairs
+together. An uncertain local result halts either mode.
+
+- A refusal or approval pause means no operation ran. Only an authenticated
+  owner decision on the original plan may release a pause.
+- Pending work carries an execution ID. Recover by status using that ID.
+- Terminal outcomes report one-based indices in request order. Each step
+  is `ok`, `failed`, `unknown` or `not_run`. Missing or ambiguous receipts
+  are unknown. Only explicit evidence establishes that a step never ran.
+
+Never resubmit a pending or uncertain batch.
+
 ### Build a cassette
 
 A producer's CI builds a cassette from its profile documents and publishes
@@ -183,7 +221,7 @@ mix tama.dex.cassette --name acme --version 1.0.0 \
 
 ### Telemetry
 
-tama-dex emits `[:tama_dex, :load | :import | :search | :execute, ...]` spans
+tama-dex emits `[:tama_dex, :load | :import | :search | :execute | :execute_batch, ...]` spans
 and `[:tama_dex, :index, :recreated | :status]` events. Their metadata never
 holds query text, inputs, results, schemas or file paths. See
 `TamaDEX.Telemetry`.
@@ -225,7 +263,10 @@ defmodule MyHost.DexTool do
   end
 
   def respond(structured) do
-    failed? = Map.has_key?(structured, "error") or Map.has_key?(structured, "operation_error")
+    failed? =
+      Map.has_key?(structured, "error") or Map.has_key?(structured, "operation_error") or
+        Enum.any?(Map.get(structured, "steps", []), &(&1["status"] in ["failed", "unknown"]))
+
     build = if failed?, do: &TamaMCP.Response.tool_error/1, else: &TamaMCP.Response.success/1
 
     {:ok,

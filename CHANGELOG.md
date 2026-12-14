@@ -12,6 +12,14 @@ The project follows Semantic Versioning and uses Conventional Commits.
   adapters and recompile MCP wrappers. The package, OTP application,
   cassette command, profiles and stored data remain compatible.
 
+### Added
+
+- Added `TamaDEX.execute_batch/4` and a batch form for the existing MCP
+  `execute` tool. Batches preflight 1–32 ordered calls to one source,
+  support a single host submission or explicitly validated local fallback,
+  and report pending work and uncertain outcomes without replay.
+- Added bounded `[:tama_dex, :execute_batch]` telemetry.
+
 ## [0.2.0] - 2026-12-02
 
 ### Added

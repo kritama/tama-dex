@@ -27,6 +27,11 @@ defmodule TamaDEX.MCP do
   - `execute`: `%{"cassette", "operation_id", "source", "result"}`; or, for
     the executor's own valid error,
     `%{"cassette", "operation_id", "source", "operation_error", "dispatched" => true}`.
+  - Batch `execute` returns `"approval_required"`, `"pending"`, an ordered
+    `"steps"` array, or a refusal in the error envelope. Each outcome carries
+    the original operation identity, one-based `"index"` and `"status"`.
+    Only `"ok"`, `"failed"` and `"unknown"` include a payload. A `"not_run"`
+    step is known to have had no effect.
   - Either tool, on failure: `%{"error" => %{"kind", "dispatched", "message"}}`,
     with `"details"` when the kind has any. See `TamaDEX.Error` for the
     kinds `execute` returns. Arguments that don't match the tool's input
@@ -64,7 +69,10 @@ defmodule TamaDEX.MCP do
         end
 
         def respond(structured) do
-          failed? = Map.has_key?(structured, "error") or Map.has_key?(structured, "operation_error")
+          failed? =
+            Map.has_key?(structured, "error") or Map.has_key?(structured, "operation_error") or
+              Enum.any?(Map.get(structured, "steps", []), &(&1["status"] in ["failed", "unknown"]))
+
           build = if failed?, do: &TamaMCP.Response.tool_error/1, else: &TamaMCP.Response.success/1
 
           {:ok,
@@ -101,21 +109,17 @@ defmodule TamaDEX.MCP do
   `tool MyHost.Tools.Execute, name: "execute"`.
   """
 
+  alias TamaDEX.Batch
+  alias TamaDEX.Batch.Reply
   alias TamaDEX.Error
+  alias TamaDEX.ExecuteSchema
   alias TamaDEX.Index
   alias TamaDEX.Issues
   alias TamaDEX.JSON
-  alias TamaDEX.Profile
   alias TamaDEX.Search
 
   @max_query_bytes 512
   @cassette_pattern "^[a-z][a-z0-9_]{0,63}$"
-  @operation_id_schema Map.put(
-                         Profile.dotted_operation_id_schema(),
-                         "description",
-                         "The literal operation ID, copied from a search result."
-                       )
-
   @type definition :: %{
           name: String.t(),
           title: String.t(),
@@ -130,7 +134,15 @@ defmodule TamaDEX.MCP do
   # Schemas
 
   @search_kinds ["invalid_arguments", "not_ready"]
+  @execute_input %{
+    "type" => "object",
+    "oneOf" => [ExecuteSchema.single(), ExecuteSchema.batch()]
+  }
   @execute_kinds [
+    "batch_too_large",
+    "batch_refused",
+    "mixed_sources",
+    "not_batchable",
     "invalid_arguments",
     "not_found",
     "not_ready",
@@ -179,26 +191,6 @@ defmodule TamaDEX.MCP do
         "type" => "boolean",
         "default" => true,
         "description" => "Include each result's input schema."
-      }
-    },
-    "additionalProperties" => false
-  }
-
-  @execute_input %{
-    "type" => "object",
-    "required" => ["cassette", "operation_id", "input"],
-    "properties" => %{
-      "cassette" => %{
-        "type" => "string",
-        "pattern" => @cassette_pattern,
-        "description" => "The cassette, copied from a search result."
-      },
-      "operation_id" => @operation_id_schema,
-      "input" => %{
-        "type" => "object",
-        "description" =>
-          "The operation's input, matching the input_schema of its search result, " <>
-            "including any confirmation field."
       }
     },
     "additionalProperties" => false
@@ -282,27 +274,28 @@ defmodule TamaDEX.MCP do
 
   @execute_output %{
     "type" => "object",
-    "oneOf" => [
-      %{
-        "type" => "object",
-        "required" => ["cassette", "operation_id", "source", "result"],
-        "properties" => Map.put(@operation_fields, "result", %{"type" => "object"}),
-        "additionalProperties" => false
-      },
-      %{
-        "type" => "object",
-        "required" => ["cassette", "operation_id", "source", "operation_error", "dispatched"],
-        "properties" =>
-          Map.merge(@operation_fields, %{
-            "operation_error" => %{"type" => "object"},
-            "dispatched" => %{"const" => true}
-          }),
-        "additionalProperties" => false
-      }
-    ]
+    "oneOf" =>
+      [
+        %{
+          "type" => "object",
+          "required" => ["cassette", "operation_id", "source", "result"],
+          "properties" => Map.put(@operation_fields, "result", %{"type" => "object"}),
+          "additionalProperties" => false
+        },
+        %{
+          "type" => "object",
+          "required" => ["cassette", "operation_id", "source", "operation_error", "dispatched"],
+          "properties" =>
+            Map.merge(@operation_fields, %{
+              "operation_error" => %{"type" => "object"},
+              "dispatched" => %{"const" => true}
+            }),
+          "additionalProperties" => false
+        }
+      ] ++ ExecuteSchema.responses(@operation_fields)
   }
 
-  defp error_schema(kinds) do
+  defp error_schema(kinds, dispatched) do
     %{
       "type" => "object",
       "required" => ["error"],
@@ -312,7 +305,7 @@ defmodule TamaDEX.MCP do
           "required" => ["kind", "dispatched", "message"],
           "properties" => %{
             "kind" => %{"enum" => kinds},
-            "dispatched" => %{"type" => "boolean"},
+            "dispatched" => dispatched,
             "message" => %{"type" => "string", "maxLength" => 256},
             "details" => %{"type" => "object"}
           },
@@ -350,13 +343,13 @@ defmodule TamaDEX.MCP do
   def execute_tool do
     %{
       name: "execute",
-      title: "Execute an operation",
+      title: "Execute operations",
       description:
-        "Run one operation found with the search tool. Pass its cassette and operation_id, " <>
+        "Run one operation or 1–32 ordered steps from one source. " <>
+          "For each operation found with search, pass its cassette and operation_id, " <>
           "and an input matching its input_schema, including any confirmation field. " <>
-          "The input is checked before the operation runs, and the operation runs at most " <>
-          "once. An error with dispatched true means the operation may have taken effect: " <>
-          "check its state with another operation instead of retrying.",
+          "All steps are checked before dispatch. on_error defaults to stop. " <>
+          "Recover pending or uncertain outcomes by status. Never retry a dispatched call.",
       input_schema: @execute_input,
       output_schema: put_error(@execute_output, @execute_kinds),
       annotations: %{
@@ -368,8 +361,20 @@ defmodule TamaDEX.MCP do
     }
   end
 
-  # The error object is the last alternative of each output schema.
-  defp put_error(schema, kinds), do: Map.update!(schema, "oneOf", &(&1 ++ [error_schema(kinds)]))
+  defp put_error(schema, @execute_kinds) do
+    dispatched = ["dispatch_failed", "invalid_output"]
+
+    errors = [
+      error_schema(@execute_kinds -- dispatched, %{"const" => false}),
+      error_schema(dispatched, %{"const" => true})
+    ]
+
+    Map.update!(schema, "oneOf", &(&1 ++ errors))
+  end
+
+  defp put_error(schema, kinds) do
+    Map.update!(schema, "oneOf", &(&1 ++ [error_schema(kinds, %{"type" => "boolean"})]))
+  end
 
   # Handlers
 
@@ -413,29 +418,78 @@ defmodule TamaDEX.MCP do
   end
 
   @doc """
-  Handles an `execute` tool call: runs `TamaDEX.execute/5` with the
-  caller's scopes, the host's `executors` (see `TamaDEX.Executor`) and the
-  caller as `call.context`.
+  Handles a single call or 1–32 ordered `"steps"` with the caller's scopes,
+  the host's `executors` (see `TamaDEX.Executor`) and the caller as
+  `call.context`.
 
-  Returns the result, the executor's own valid error with
-  `"dispatched" => true`, or an `"error"` object. Raises `ArgumentError`
+  Batch `"on_error"` defaults to `"stop"`. See `TamaDEX.execute_batch/4`
+  and the response shapes above. Raises `ArgumentError`
   when `caller` has no `scopes` list or `executors` isn't a map.
   """
   @spec handle_execute(Index.t(), term(), caller(), map()) :: map()
   def handle_execute(index, arguments, caller, executors) do
     scopes = scopes!(caller)
 
-    with :ok <- check_arguments(:execute_input, @execute_input, arguments) do
-      %{"cassette" => cassette, "operation_id" => operation_id, "input" => input} = arguments
+    opts = [scopes: scopes, executors: executors, context: caller]
+    execute_arguments(index, arguments, opts)
+  end
 
+  # Validate the two disjoint branches separately to retain single-call issue pointers.
+  defp execute_arguments(index, %{"steps" => steps} = arguments, opts) do
+    {result, source} = Batch.run(index, arguments, opts)
+    batch_response(result, source, steps)
+  end
+
+  defp execute_arguments(index, arguments, opts) do
+    with :ok <- check_arguments(:execute_input, ExecuteSchema.single(), arguments) do
       index
-      |> TamaDEX.execute(cassette, operation_id, input,
-        scopes: scopes,
-        executors: executors,
-        context: caller
+      |> TamaDEX.execute(
+        arguments["cassette"],
+        arguments["operation_id"],
+        arguments["input"],
+        opts
       )
       |> execute_response()
     end
+  end
+
+  defp batch_response({:refused, error}, _, _), do: execute_response({:error, error})
+
+  defp batch_response({:approval_required, approval}, _, _),
+    do: %{"approval_required" => approval, "dispatched" => false}
+
+  defp batch_response({:pending, id}, _, _),
+    do: %{"pending" => %{"execution_id" => id}, "dispatched" => true}
+
+  defp batch_response({:outcomes, id, entries}, source, steps) do
+    outcomes =
+      Enum.zip_with(steps, entries, fn step, {position, entry} ->
+        step
+        |> Map.take(["cassette", "operation_id"])
+        |> Map.merge(%{
+          "source" => source,
+          "index" => position,
+          "status" => Atom.to_string(Reply.status(entry))
+        })
+        |> Map.merge(payload(entry))
+      end)
+
+    dispatched = Enum.any?(entries, fn {_, entry} -> entry != :not_run end)
+    response = %{"steps" => outcomes, "dispatched" => dispatched}
+    if id, do: Map.put(response, "execution_id", id), else: response
+  end
+
+  defp payload({:ok, result}), do: %{"result" => result}
+  defp payload({:error, error}), do: %{"operation_error" => error}
+  defp payload(:not_run), do: %{}
+
+  defp payload(:unknown) do
+    error_object(
+      "dispatch_failed",
+      true,
+      "Outcome unknown. Check status before taking further action.",
+      %{}
+    )
   end
 
   defp execute_response({:ok, %{result: result} = outcome}) do
@@ -474,7 +528,7 @@ defmodule TamaDEX.MCP do
 
   defp check_arguments(key, schema, arguments) do
     with true <- is_map(arguments) and JSON.data?(arguments),
-         :ok <- JSONSchex.validate(compiled(key, schema), arguments) do
+         :ok <- JSONSchex.validate(JSON.compiled(key, schema), arguments) do
       :ok
     else
       false ->
@@ -506,22 +560,6 @@ defmodule TamaDEX.MCP do
     error = %{"kind" => kind, "dispatched" => dispatched, "message" => message}
     error = if details == %{}, do: error, else: Map.put(error, "details", json_safe(details))
     %{"error" => error}
-  end
-
-  # Tool schemas are compiled once per node and kept in :persistent_term,
-  # keyed by their content so a changed schema is never served stale.
-  defp compiled(key, schema) do
-    term_key = {__MODULE__, key, :erlang.phash2(schema)}
-
-    case :persistent_term.get(term_key, nil) do
-      nil ->
-        {:ok, compiled} = JSONSchex.compile(schema, draft: "draft2020_12")
-        :persistent_term.put(term_key, compiled)
-        compiled
-
-      compiled ->
-        compiled
-    end
   end
 
   # String keys and string atoms, for structured content.
