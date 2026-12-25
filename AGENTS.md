@@ -69,12 +69,14 @@ Publish work on its feature branch. Hex is the only distribution route. Do not
 finish or merge branches, create tags or publish packages without user
 authorization.
 
-Every pull request opened by a bot or automated agent must be created as a
-draft (for example, `gh pr create --draft`) and remain a draft until a human
-marks it ready for review. Bots and agents must never mark any pull request
-ready for review, including after checks pass or when asked to prepare it for
-review. Only a human may perform that transition. If an agent mistakenly opens
-a non-draft pull request, it must convert it back to draft. A later human
-decision to mark it ready must be respected.
+Open agent-authored pull requests as drafts. If an agent opens a pull request
+as ready by mistake, convert it to a draft. When the change is ready for hosted
+review, mark the pull request Ready for review yourself before starting the
+Greptile review loop. Respect a user request to keep a specific pull request in
+draft. If Greptile does not start automatically, comment `@greptileai review`.
+Address review feedback, reply in each GitHub thread, and resolve it after
+addressing it. Request another hosted review after fixes if Greptile is idle.
+Verify Greptile 5/5 on the current head, green CI, and zero unresolved threads
+before an authorized merge. Leave design proposals for Zack to merge.
 
 Never commit `_build`, `deps`, SQLite databases, `.integration/` or secrets.
